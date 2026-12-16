@@ -8,9 +8,18 @@ import {
 export { isValidRoomId };
 
 const MIN_SIGNING_SECRET_LENGTH = 32;
+const ABLY_KEY_PATTERN = /^[^:\s]+\.[^:\s]+:[^:\s]+$/;
+
+export function getAblyApiKey(): string | null {
+  const apiKey = process.env.ABLY_API_KEY?.trim();
+  if (!apiKey || !ABLY_KEY_PATTERN.test(apiKey)) {
+    return null;
+  }
+  return apiKey;
+}
 
 export function getSigningSecret(): string | null {
-  const secret = process.env.ROOM_SIGNING_SECRET;
+  const secret = process.env.ROOM_SIGNING_SECRET?.trim();
   if (!secret || secret.length < MIN_SIGNING_SECRET_LENGTH) {
     return null;
   }

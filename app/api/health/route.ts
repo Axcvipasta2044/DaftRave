@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { getSigningSecret } from "@/lib/room-auth";
+import { getAblyApiKey, getSigningSecret } from "@/lib/room-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const ablyConfigured = Boolean(process.env.ABLY_API_KEY);
+  const ablyConfigured = Boolean(getAblyApiKey());
   const signingSecretConfigured = Boolean(getSigningSecret());
   const ok = ablyConfigured && signingSecretConfigured;
 

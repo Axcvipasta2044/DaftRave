@@ -87,7 +87,7 @@ export function Playlist({
           rows={2}
           placeholder="Pega uno o varios enlaces (uno por línea)"
           aria-label="Enlace de YouTube"
-          className="min-h-10 min-w-0 flex-1 resize-y rounded-lg border border-[#263448] bg-[#080d14] px-3 py-2.5 text-sm text-white outline-none placeholder:text-[#65748a] focus:border-blue/70"
+          className="min-h-10 min-w-0 flex-1 resize-y rounded-lg border border-[#263448] bg-[#080d14] px-3 py-2.5 text-base text-white outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
         />
         <button
           aria-label="Añadir videos a la cola"

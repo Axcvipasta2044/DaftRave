@@ -92,10 +92,10 @@ export default function HomePage() {
   }
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-ink px-5 text-white">
-      <header className="mx-auto flex h-[82px] max-w-6xl items-center">
+    <main className="relative min-h-screen w-full overflow-x-hidden bg-ink px-4 text-white sm:px-6">
+      <header className="mx-auto flex h-[72px] w-full max-w-6xl items-center sm:h-[82px]">
         <Link href="/" className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
-          <span className="grid h-9 w-9 place-items-center rounded-xl border border-blue/30 bg-blue/10 text-blue-bright">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-blue/30 bg-blue/10 text-blue-bright">
             <Radio size={19} />
           </span>
           daft<span className="-ml-2 text-blue-bright">Rave</span>
@@ -105,37 +105,37 @@ export default function HomePage() {
         </span>
       </header>
 
-      <section className="mx-auto grid min-h-[calc(100vh-82px)] max-w-6xl items-center gap-14 pb-16 pt-10 lg:grid-cols-[1.05fr_.8fr] lg:pb-24">
-        <div>
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#263448] bg-[#0b1018] px-3 py-1.5 text-xs text-[#b8c5d8]">
+      <section className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-8 pb-12 pt-4 sm:gap-12 sm:pt-10 lg:min-h-[calc(100vh-82px)] lg:grid-cols-[1.05fr_.8fr] lg:gap-14 lg:pb-24">
+        <div className="min-w-0">
+          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#263448] bg-[#0b1018] px-3 py-1.5 text-xs text-[#b8c5d8] sm:mb-6">
             <span className="h-1.5 w-1.5 rounded-full bg-blue-bright" /> Tu cine compartido
           </div>
-          <h1 className="max-w-2xl text-5xl font-semibold leading-[1.08] tracking-[-0.045em] sm:text-6xl">
+          <h1 className="max-w-2xl text-[2.25rem] font-semibold leading-[1.08] tracking-[-0.04em] sm:text-5xl lg:text-6xl">
             Watch together.
             <br />
             <span className="text-blue-bright">Anywhere.</span>
           </h1>
-          <p className="mt-6 max-w-lg text-base leading-7 text-muted sm:text-lg">
+          <p className="mt-4 max-w-lg text-sm leading-6 text-muted sm:mt-6 sm:text-lg sm:leading-7">
             Disfruta YouTube con tus amigos, estés donde estés. Crea una sala, comparte el código y dale al play.
           </p>
-          <div className="mt-9 flex flex-wrap gap-5 text-xs text-[#a2afc2]">
+          <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2.5 text-xs text-[#a2afc2] sm:mt-9">
             <span className="flex items-center gap-2">
-              <Youtube size={15} className="text-blue-bright" /> YouTube oficial
+              <Youtube size={15} className="shrink-0 text-blue-bright" /> YouTube oficial
             </span>
             <span className="flex items-center gap-2">
-              <Users size={15} className="text-blue-bright" /> Sincronizado
+              <Users size={15} className="shrink-0 text-blue-bright" /> Sincronizado
             </span>
             <span className="flex items-center gap-2">
-              <Link2 size={15} className="text-blue-bright" /> Sin registro
+              <Link2 size={15} className="shrink-0 text-blue-bright" /> Sin registro
             </span>
           </div>
         </div>
 
-        <div className="panel mx-auto w-full max-w-[440px] p-6 sm:p-8">
+        <div className="panel mx-auto w-full min-w-0 max-w-[440px] p-5 sm:p-8">
           <h2 className="text-lg font-semibold">Empieza a ver juntos</h2>
           <p className="mt-1 text-sm text-muted">Elige un nombre y el video con el que empezará la sala.</p>
           <form onSubmit={createRoom}>
-            <label className="mt-6 block text-xs font-medium text-[#cbd6e5]" htmlFor="display-name">
+            <label className="mt-5 block text-xs font-medium text-[#cbd6e5] sm:mt-6" htmlFor="display-name">
               Tu nombre
             </label>
             <input
@@ -144,7 +144,7 @@ export default function HomePage() {
               onChange={(event) => setDisplayName(event.target.value)}
               maxLength={24}
               placeholder="¿Cómo te llamas?"
-              className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-sm outline-none placeholder:text-[#65748a] focus:border-blue/70"
+              className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
             />
             <label className="mt-4 block text-xs font-medium text-[#cbd6e5]" htmlFor="start-video">
               Video para empezar
@@ -155,7 +155,7 @@ export default function HomePage() {
               value={videoLink}
               onChange={(event) => setVideoLink(event.target.value)}
               placeholder="Pega un enlace de YouTube"
-              className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-sm outline-none placeholder:text-[#65748a] focus:border-blue/70"
+              className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
             />
             <button
               type="submit"
@@ -165,7 +165,7 @@ export default function HomePage() {
               {busy ? "Conectando…" : "Crear sala"} {!busy && <ArrowRight size={16} />}
             </button>
           </form>
-          <div className="my-6 flex items-center gap-3 text-[10px] uppercase tracking-[.15em] text-[#65748a]">
+          <div className="my-5 flex items-center gap-3 text-[10px] uppercase tracking-[.15em] text-[#65748a] sm:my-6">
             <span className="h-px flex-1 bg-[#263448]" /> o únete a una sala <span className="h-px flex-1 bg-[#263448]" />
           </div>
           <form onSubmit={joinRoom}>
@@ -181,12 +181,12 @@ export default function HomePage() {
                 }
                 maxLength={8}
                 placeholder="Ej. A1B2C3D4"
-                className="h-11 min-w-0 flex-1 rounded-lg border border-[#263448] bg-[#080d14] px-3 text-sm uppercase tracking-widest outline-none placeholder:normal-case placeholder:tracking-normal placeholder:text-[#65748a] focus:border-blue/70"
+                className="h-11 min-w-0 flex-1 rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base uppercase tracking-widest outline-none placeholder:normal-case placeholder:tracking-normal placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="flex h-11 items-center gap-2 rounded-lg border border-[#31435b] px-4 text-sm font-medium text-[#e1e9f4] transition hover:border-blue/70 hover:bg-blue/5 disabled:opacity-50"
+                className="flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#31435b] px-3.5 text-sm font-medium text-[#e1e9f4] transition hover:border-blue/70 hover:bg-blue/5 disabled:opacity-50 sm:px-4"
               >
                 Unirse <ArrowRight size={15} />
               </button>
@@ -197,14 +197,14 @@ export default function HomePage() {
               {error}
             </p>
           )}
-          <p className="mt-6 text-center text-[10px] leading-5 text-[#65748a]">
+          <p className="mt-5 text-center text-[10px] leading-5 text-[#65748a] sm:mt-6">
             Los videos se reproducen directamente desde YouTube.
             <br />
             daftRave no almacena ni retransmite contenido.
           </p>
         </div>
       </section>
-      <footer className="mx-auto max-w-6xl border-t border-[#172231] py-5 text-xs text-[#65748a]">
+      <footer className="mx-auto w-full max-w-6xl border-t border-[#172231] py-5 text-xs text-[#65748a]">
         daftRave · Hecho para ver juntos
       </footer>
     </main>

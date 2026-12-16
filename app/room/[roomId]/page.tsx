@@ -28,7 +28,8 @@ export default function RoomPage() {
   useEffect(() => {
     const cached = validRoomId ? takeCachedRoom(roomId) : undefined;
     const storedName = window.localStorage.getItem("daftrave-name")?.trim() ?? "";
-    const cachedName = cached?.snapshot.users.find((user) => user.id === cached.userId)?.name?.trim() ?? "";
+    const cachedName =
+      cached?.snapshot.users.find((user) => user.id === cached.userId)?.name?.trim() ?? "";
     const resolved = storedName || cachedName;
 
     if (resolved) {
@@ -45,7 +46,7 @@ export default function RoomPage() {
   const {
     room,
     userId,
-    connected,
+    connectionStatus,
     error,
     sync,
     sendAction,
@@ -55,8 +56,10 @@ export default function RoomPage() {
     playNextVideo,
     moveVideo,
     sendMessage,
+    requestSync,
+    reconnect,
     leaveRoom,
-  } = useRoom(roomId, hydrated ? displayName : null, getLiveTime);
+  } = useRoom(roomId, hydrated ? displayName : undefined, getLiveTime);
 
   function submitGuestName(event: FormEvent) {
     event.preventDefault();
@@ -81,8 +84,8 @@ export default function RoomPage() {
 
   if (!validRoomId) {
     return (
-      <main className="grid min-h-screen place-items-center bg-ink px-5 text-white">
-        <div className="panel w-full max-w-md p-7 text-center">
+      <main className="grid min-h-screen place-items-center bg-ink px-4 text-white">
+        <div className="panel w-full max-w-md p-6 text-center sm:p-7">
           <span className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-rose-400/10 text-rose-300">
             <AlertCircle size={20} />
           </span>
@@ -103,8 +106,8 @@ export default function RoomPage() {
 
   if (hydrated && !displayName && !room) {
     return (
-      <main className="grid min-h-screen place-items-center bg-ink px-5 text-white">
-        <div className="panel w-full max-w-md p-7">
+      <main className="grid min-h-screen place-items-center bg-ink px-4 text-white">
+        <div className="panel w-full max-w-md p-6 sm:p-7">
           <div className="flex items-center gap-2.5 text-base font-bold tracking-tight">
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-blue/15 text-blue-bright">
               <Radio size={17} />
@@ -124,7 +127,7 @@ export default function RoomPage() {
               onChange={(event) => setNameInput(event.target.value)}
               maxLength={24}
               placeholder="¿Cómo te llamas?"
-              className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-sm text-white outline-none placeholder:text-[#65748a] focus:border-blue/70"
+              className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base text-white outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
             />
             {nameError && (
               <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/5 px-3 py-2 text-xs text-rose-200">
@@ -145,8 +148,8 @@ export default function RoomPage() {
 
   if (!room) {
     return (
-      <main className="grid min-h-screen place-items-center bg-ink px-5 text-white">
-        <div className="panel w-full max-w-md p-7 text-center">
+      <main className="grid min-h-screen place-items-center bg-ink px-4 text-white">
+        <div className="panel w-full max-w-md p-6 text-center sm:p-7">
           <span
             className={`mx-auto grid h-11 w-11 place-items-center rounded-full ${
               error ? "bg-rose-400/10 text-rose-300" : "bg-blue/15 text-blue-bright"
@@ -176,16 +179,22 @@ export default function RoomPage() {
   const isHost = room.hostId === userId;
 
   return (
-    <main className="min-h-screen bg-ink text-white">
-      <RoomHeader roomName={room.name} roomId={room.roomId} connected={connected} onLeave={leave} />
+    <main className="min-h-screen w-full overflow-x-hidden bg-ink text-white">
+      <RoomHeader
+        roomName={room.name}
+        roomId={room.roomId}
+        connectionStatus={connectionStatus}
+        onReconnect={reconnect}
+        onLeave={leave}
+      />
       <div className="mx-auto max-w-[1600px] p-3 sm:p-5 lg:grid lg:h-[calc(100vh-72px)] lg:grid-cols-[minmax(0,1fr)_350px] lg:gap-4 lg:p-5">
         <section className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-1">
           <div className="flex items-center justify-between px-1 sm:hidden">
-            <div>
-              <h1 className="text-sm font-semibold">{room.name}</h1>
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-semibold">{room.name}</h1>
               <p className="mt-0.5 text-xs text-muted">Sala {room.roomId}</p>
             </div>
-            <span className="text-xs text-muted">{room.users.length} conectados</span>
+            <span className="shrink-0 text-xs text-muted">{room.users.length} conectados</span>
           </div>
           {error && (
             <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 px-3 py-2 text-xs text-rose-200">
@@ -203,6 +212,7 @@ export default function RoomPage() {
             sync={sync}
             onAction={sendAction}
             onEnded={isHost ? playNextVideo : undefined}
+            onRequestSync={!isHost ? requestSync : undefined}
             liveTimeRef={liveTimeRef}
           />
           <Playlist
@@ -217,7 +227,12 @@ export default function RoomPage() {
           <UserList users={room.users} />
         </section>
         <div className="mt-4 lg:mt-0 lg:min-h-0">
-          <ChatPanel messages={room.messages} currentUserId={userId} onSend={sendMessage} />
+          <ChatPanel
+            messages={room.messages}
+            currentUserId={userId}
+            connectionStatus={connectionStatus}
+            onSend={sendMessage}
+          />
         </div>
       </div>
     </main>

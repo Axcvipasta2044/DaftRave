@@ -14,50 +14,103 @@ function loadAblySdk(): Promise<void> {
   if (ablySdkPromise) return ablySdkPromise;
 
   ablySdkPromise = new Promise((resolve, reject) => {
+    let settled = false;
+    const timeout = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      ablySdkPromise = null;
+      reject(new Error("La carga del servicio realtime tardó demasiado. Revisa tu conexión."));
+    }, 20000);
+
+    const finishResolve = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      if (window.Ably?.Realtime) {
+        resolve();
+      } else {
+        ablySdkPromise = null;
+        reject(new Error("No se pudo cargar el SDK de Ably."));
+      }
+    };
+
+    const finishReject = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      ablySdkPromise = null;
+      reject(new Error("No se pudo cargar el SDK de Ably. Revisa tu conexión."));
+    };
+
     const existing = document.querySelector<HTMLScriptElement>(
       'script[src="https://cdn.ably.com/lib/ably.min-2.js"]',
     );
     if (existing) {
-      existing.addEventListener(
-        "load",
-        () => {
-          if (window.Ably?.Realtime) resolve();
-          else {
-            ablySdkPromise = null;
-            reject(new Error("No se pudo cargar el SDK de Ably."));
-          }
-        },
-        { once: true },
-      );
-      existing.addEventListener(
-        "error",
-        () => {
-          ablySdkPromise = null;
-          reject(new Error("No se pudo cargar el SDK de Ably."));
-        },
-        { once: true },
-      );
+      if (window.Ably?.Realtime) {
+        finishResolve();
+        return;
+      }
+      existing.addEventListener("load", finishResolve, { once: true });
+      existing.addEventListener("error", finishReject, { once: true });
       return;
     }
 
     const script = document.createElement("script");
     script.src = "https://cdn.ably.com/lib/ably.min-2.js";
     script.async = true;
-    script.onload = () => {
-      if (window.Ably?.Realtime) resolve();
-      else {
-        ablySdkPromise = null;
-        reject(new Error("No se pudo cargar el SDK de Ably."));
-      }
-    };
-    script.onerror = () => {
-      ablySdkPromise = null;
-      reject(new Error("No se pudo cargar el SDK de Ably."));
-    };
+    script.onload = finishResolve;
+    script.onerror = finishReject;
     document.head.appendChild(script);
   });
 
   return ablySdkPromise;
+}
+
+async function fetchRealtimeToken(
+  params: Record<string, string>,
+  attempt = 0,
+): Promise<AblyTypes.TokenRequest> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const response = await fetch("/api/realtime-token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    const payload = (await response.json().catch(() => null)) as
+      | (AblyTypes.TokenRequest & { error?: undefined })
+      | { error?: string }
+      | null;
+
+    if (!response.ok || !payload || "error" in payload) {
+      const message =
+        (payload && "error" in payload && typeof payload.error === "string" && payload.error) ||
+        `No se pudo autenticar la sala (HTTP ${response.status}).`;
+      const error = new Error(message) as Error & { nonRetryable?: boolean };
+      if (response.status >= 400 && response.status < 500) {
+        error.nonRetryable = true;
+      }
+      throw error;
+    }
+
+    return payload as AblyTypes.TokenRequest;
+  } catch (cause) {
+    const isNonRetryable = Boolean((cause as { nonRetryable?: boolean })?.nonRetryable);
+    if (attempt < 1 && !isNonRetryable) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1200));
+      return fetchRealtimeToken(params, attempt + 1);
+    }
+    if (cause instanceof DOMException && cause.name === "AbortError") {
+      throw new Error("Tu conexión tardó demasiado al autenticar. Reintentando…");
+    }
+    throw cause;
+  } finally {
+    window.clearTimeout(timeout);
+  }
 }
 
 export function createGuestId(): string {
@@ -68,6 +121,7 @@ export async function createRealtimeClient(
   roomId: string,
   clientId: string,
   hostCredential: string | null,
+  onAuthError?: (message: string) => void,
 ): Promise<AblyTypes.RealtimeClient> {
   const params: Record<string, string> = {
     roomId,
@@ -81,9 +135,23 @@ export async function createRealtimeClient(
 
   return new Realtime({
     clientId,
-    authUrl: "/api/realtime-token",
-    authMethod: "POST",
-    authParams: params,
+    echoMessages: true,
+    disconnectedRetryTimeout: 5000,
+    suspendedRetryTimeout: 15000,
+    realtimeRequestTimeout: 20000,
+    httpRequestTimeout: 20000,
+    authCallback: (_tokenParams, callback) => {
+      void fetchRealtimeToken(params)
+        .then((tokenRequest) => {
+          callback(null, tokenRequest);
+        })
+        .catch((cause) => {
+          const message =
+            cause instanceof Error ? cause.message : "No se pudo autenticar con el servidor.";
+          onAuthError?.(message);
+          callback(message, null);
+        });
+    },
   });
 }
 
@@ -100,7 +168,11 @@ export function cacheRoom(
   userId: string,
   hostCredential: string | null,
 ): RoomSession {
-  const session = { snapshot, userId, hostCredential };
+  const cleanSnapshot: RoomSnapshot = {
+    ...snapshot,
+    messages: snapshot.messages.map(({ pending: _pending, ...message }) => message),
+  };
+  const session = { snapshot: cleanSnapshot, userId, hostCredential };
   cachedRooms.set(snapshot.roomId, session);
   if (typeof window !== "undefined") {
     try {

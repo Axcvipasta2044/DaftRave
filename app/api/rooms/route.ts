@@ -1,14 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
-import { createHostIdentity, getSigningSecret } from "@/lib/room-auth";
+import { createHostIdentity, getAblyApiKey, getSigningSecret } from "@/lib/room-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST() {
-  if (!process.env.ABLY_API_KEY || !getSigningSecret()) {
+  if (!getAblyApiKey() || !getSigningSecret()) {
     return NextResponse.json(
-      { error: "El servidor aún no está configurado. Revisa ABLY_API_KEY y ROOM_SIGNING_SECRET." },
+      {
+        error:
+          "El servidor aún no está configurado correctamente. Revisa ABLY_API_KEY y ROOM_SIGNING_SECRET.",
+      },
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }

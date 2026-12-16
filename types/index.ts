@@ -1,3 +1,10 @@
+export type ConnectionStatus =
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "disconnected"
+  | "failed";
+
 export interface RoomUser {
   id: string;
   name: string;
@@ -10,6 +17,7 @@ export interface ChatMessage {
   userName: string;
   text: string;
   timestamp: number;
+  pending?: boolean;
 }
 
 export interface RoomSnapshot {

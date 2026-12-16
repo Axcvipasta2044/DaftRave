@@ -1,15 +1,27 @@
 "use client";
 
-import { Maximize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from "lucide-react";
+import {
+  Maximize,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
 import { loadYouTubeApi, type YouTubePlayer as YouTubePlayerApi } from "@/lib/youtube";
 import type { PlaybackSync } from "@/types";
+
+const SYNC_DRIFT_TOLERANCE_SECONDS = 2.5;
 
 interface YouTubePlayerProps {
   videoId: string | null;
   sync: PlaybackSync | null;
   onAction: (type: PlaybackSync["type"], currentTime: number) => void;
   onEnded?: () => void;
+  onRequestSync?: () => void;
   liveTimeRef?: MutableRefObject<(() => number | null) | null>;
 }
 
@@ -18,6 +30,7 @@ export function YouTubePlayer({
   sync,
   onAction,
   onEnded,
+  onRequestSync,
   liveTimeRef,
 }: YouTubePlayerProps) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -47,15 +60,19 @@ export function YouTubePlayer({
   const applySync = useCallback((state: PlaybackSync | null) => {
     const player = playerRef.current;
     if (!player || !state) return;
-    suppressUntilRef.current = Date.now() + 1000;
+    suppressUntilRef.current = Date.now() + 1200;
     lastEmittedStateRef.current = state.isPlaying ? "play" : "pause";
 
-    const targetTime = Math.max(
-      0,
-      state.currentTime + (state.isPlaying ? Math.max(0, Date.now() - state.sentAt) / 1000 : 0),
-    );
+    const latencySeconds = state.isPlaying
+      ? Math.min(30, Math.max(0, (Date.now() - state.sentAt) / 1000))
+      : 0;
+    const targetTime = Math.max(0, state.currentTime + latencySeconds);
     const actualTime = player.getCurrentTime() || 0;
-    if (state.type === "seek" || Math.abs(actualTime - targetTime) > 1.25) {
+
+    if (
+      state.type === "seek" ||
+      Math.abs(actualTime - targetTime) > SYNC_DRIFT_TOLERANCE_SECONDS
+    ) {
       player.seekTo(targetTime, true);
       setCurrentTime(targetTime);
     }
@@ -73,7 +90,7 @@ export function YouTubePlayer({
         if (disposed || !mountRef.current || !window.YT) return;
         const initialVideoId = videoIdRef.current;
         loadedVideoIdRef.current = initialVideoId;
-        suppressUntilRef.current = Date.now() + 1200;
+        suppressUntilRef.current = Date.now() + 1400;
 
         playerRef.current = new window.YT.Player(mountRef.current, {
           width: "100%",
@@ -156,7 +173,7 @@ export function YouTubePlayer({
     setPlayerError(null);
     setCurrentTime(0);
     setDuration(0);
-    suppressUntilRef.current = Date.now() + 1200;
+    suppressUntilRef.current = Date.now() + 1400;
 
     if (syncRef.current?.isPlaying) {
       lastEmittedStateRef.current = "play";
@@ -190,7 +207,7 @@ export function YouTubePlayer({
     if (!player || !videoId) return;
     const now = player.getCurrentTime() || 0;
     const nextTime = time ?? now;
-    suppressUntilRef.current = Date.now() + 900;
+    suppressUntilRef.current = Date.now() + 1000;
 
     if (type === "play") {
       lastEmittedStateRef.current = "play";
@@ -286,7 +303,7 @@ export function YouTubePlayer({
           </div>
         )}
       </div>
-      <div className="flex items-center gap-3 border-t border-[#1c2838] px-4 py-3">
+      <div className="flex items-center gap-2.5 border-t border-[#1c2838] px-3 py-3 sm:gap-3 sm:px-4">
         <button
           type="button"
           onClick={() => perform("seek", Math.max(0, currentTime - 10))}
@@ -314,7 +331,7 @@ export function YouTubePlayer({
         >
           <RotateCw size={17} />
         </button>
-        <span className="ml-1 min-w-[78px] text-[11px] tabular-nums text-muted">
+        <span className="ml-1 min-w-[74px] text-[11px] tabular-nums text-muted">
           {formatTime(displayedTime)} / {formatTime(duration)}
         </span>
         <input
@@ -345,24 +362,39 @@ export function YouTubePlayer({
           }}
           className="hidden h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-[#202b39] accent-blue disabled:cursor-default disabled:opacity-40 sm:block"
         />
-        <button
-          type="button"
-          onClick={toggleMute}
-          disabled={!videoId || !ready}
-          aria-label={muted ? "Activar sonido" : "Silenciar"}
-          className="hidden text-muted transition hover:text-white disabled:opacity-30 sm:block"
-        >
-          {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-        </button>
-        <button
-          type="button"
-          onClick={requestFullscreen}
-          disabled={!videoId || !ready}
-          aria-label="Pantalla completa"
-          className="text-muted transition hover:text-white disabled:opacity-30"
-        >
-          <Maximize size={16} />
-        </button>
+        <div className="ml-auto flex items-center gap-2.5 sm:ml-0">
+          {onRequestSync && (
+            <button
+              type="button"
+              onClick={onRequestSync}
+              disabled={!videoId || !ready}
+              title="Sincronizar con el anfitrión"
+              aria-label="Sincronizar con el anfitrión"
+              className="flex items-center gap-1 rounded-md border border-[#263448] px-2 py-1 text-[11px] text-[#cbd6e5] transition hover:border-blue/70 hover:text-white disabled:opacity-30"
+            >
+              <RefreshCw size={12} />
+              <span className="hidden md:inline">Sincronizar</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={toggleMute}
+            disabled={!videoId || !ready}
+            aria-label={muted ? "Activar sonido" : "Silenciar"}
+            className="text-muted transition hover:text-white disabled:opacity-30"
+          >
+            {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+          </button>
+          <button
+            type="button"
+            onClick={requestFullscreen}
+            disabled={!videoId || !ready}
+            aria-label="Pantalla completa"
+            className="text-muted transition hover:text-white disabled:opacity-30"
+          >
+            <Maximize size={16} />
+          </button>
+        </div>
       </div>
     </div>
   );

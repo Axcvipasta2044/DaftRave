@@ -1,6 +1,6 @@
 import * as Ably from "ably";
 import { NextRequest, NextResponse } from "next/server";
-import { isValidRealtimeIdentity, isValidRoomId } from "@/lib/room-auth";
+import { getAblyApiKey, isValidRealtimeIdentity, isValidRoomId } from "@/lib/room-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,22 +16,28 @@ async function parsePostParams(request: NextRequest): Promise<TokenParams> {
   if (contentType.includes("application/json")) {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     return {
-      roomId: typeof body.roomId === "string" ? body.roomId.toUpperCase() : "",
-      clientId: typeof body.clientId === "string" ? body.clientId : "",
-      hostCredential: typeof body.hostCredential === "string" ? body.hostCredential : null,
+      roomId: typeof body.roomId === "string" ? body.roomId.trim().toUpperCase() : "",
+      clientId: typeof body.clientId === "string" ? body.clientId.trim() : "",
+      hostCredential:
+        typeof body.hostCredential === "string" && body.hostCredential.trim()
+          ? body.hostCredential.trim()
+          : null,
     };
   }
 
   const rawBody = await request.text();
   const form = new URLSearchParams(rawBody);
+  const rawCredential = form.get("hostCredential")?.trim() ?? "";
   return {
-    roomId: form.get("roomId")?.toUpperCase() ?? "",
-    clientId: form.get("clientId") ?? "",
-    hostCredential: form.get("hostCredential"),
+    roomId: form.get("roomId")?.trim().toUpperCase() ?? "",
+    clientId: form.get("clientId")?.trim() ?? "",
+    hostCredential: rawCredential || null,
   };
 }
 
-async function issueToken({ roomId, clientId, hostCredential }: TokenParams) {
+export async function POST(request: NextRequest) {
+  const { roomId, clientId, hostCredential } = await parsePostParams(request);
+
   if (!isValidRoomId(roomId) || !isValidRealtimeIdentity(roomId, clientId, hostCredential)) {
     return NextResponse.json(
       { error: "Identidad de sala no válida." },
@@ -39,10 +45,13 @@ async function issueToken({ roomId, clientId, hostCredential }: TokenParams) {
     );
   }
 
-  const apiKey = process.env.ABLY_API_KEY;
+  const apiKey = getAblyApiKey();
   if (!apiKey) {
     return NextResponse.json(
-      { error: "El servicio realtime no está configurado." },
+      {
+        error:
+          "ABLY_API_KEY no está configurada o tiene un formato inválido (debe ser appId.keyId:secret).",
+      },
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }
@@ -65,9 +74,4 @@ async function issueToken({ roomId, clientId, hostCredential }: TokenParams) {
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }
-}
-
-export async function POST(request: NextRequest) {
-  const params = await parsePostParams(request);
-  return issueToken(params);
 }
