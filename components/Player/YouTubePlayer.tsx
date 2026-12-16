@@ -1,0 +1,369 @@
+"use client";
+
+import { Maximize, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from "lucide-react";
+import { type MutableRefObject, useCallback, useEffect, useRef, useState } from "react";
+import { loadYouTubeApi, type YouTubePlayer as YouTubePlayerApi } from "@/lib/youtube";
+import type { PlaybackSync } from "@/types";
+
+interface YouTubePlayerProps {
+  videoId: string | null;
+  sync: PlaybackSync | null;
+  onAction: (type: PlaybackSync["type"], currentTime: number) => void;
+  onEnded?: () => void;
+  liveTimeRef?: MutableRefObject<(() => number | null) | null>;
+}
+
+export function YouTubePlayer({
+  videoId,
+  sync,
+  onAction,
+  onEnded,
+  liveTimeRef,
+}: YouTubePlayerProps) {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const playerRef = useRef<YouTubePlayerApi | null>(null);
+  const videoIdRef = useRef(videoId);
+  const loadedVideoIdRef = useRef<string | null>(null);
+  const syncRef = useRef(sync);
+  const onActionRef = useRef(onAction);
+  const onEndedRef = useRef(onEnded);
+  const suppressUntilRef = useRef(0);
+  const lastEmittedStateRef = useRef<"play" | "pause" | null>(null);
+
+  const [ready, setReady] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const [playerError, setPlayerError] = useState<number | null>(null);
+  const [apiError, setApiError] = useState(false);
+
+  videoIdRef.current = videoId;
+  syncRef.current = sync;
+  onActionRef.current = onAction;
+  onEndedRef.current = onEnded;
+
+  const applySync = useCallback((state: PlaybackSync | null) => {
+    const player = playerRef.current;
+    if (!player || !state) return;
+    suppressUntilRef.current = Date.now() + 1000;
+    lastEmittedStateRef.current = state.isPlaying ? "play" : "pause";
+
+    const targetTime = Math.max(
+      0,
+      state.currentTime + (state.isPlaying ? Math.max(0, Date.now() - state.sentAt) / 1000 : 0),
+    );
+    const actualTime = player.getCurrentTime() || 0;
+    if (state.type === "seek" || Math.abs(actualTime - targetTime) > 1.25) {
+      player.seekTo(targetTime, true);
+      setCurrentTime(targetTime);
+    }
+    if (state.isPlaying) {
+      player.playVideo();
+    } else {
+      player.pauseVideo();
+    }
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    void loadYouTubeApi()
+      .then(() => {
+        if (disposed || !mountRef.current || !window.YT) return;
+        const initialVideoId = videoIdRef.current;
+        loadedVideoIdRef.current = initialVideoId;
+        suppressUntilRef.current = Date.now() + 1200;
+
+        playerRef.current = new window.YT.Player(mountRef.current, {
+          width: "100%",
+          height: "100%",
+          videoId: initialVideoId ?? undefined,
+          playerVars: {
+            autoplay: 0,
+            controls: 1,
+            disablekb: 0,
+            fs: 1,
+            modestbranding: 1,
+            origin: window.location.origin,
+            playsinline: 1,
+            rel: 0,
+          },
+          events: {
+            onReady: (event) => {
+              if (disposed) return;
+              setReady(true);
+              setMuted(event.target.isMuted());
+              if (liveTimeRef) {
+                liveTimeRef.current = () => {
+                  const player = playerRef.current;
+                  if (!player) return null;
+                  const time = player.getCurrentTime();
+                  return Number.isFinite(time) ? time : null;
+                };
+              }
+              applySync(syncRef.current);
+            },
+            onStateChange: (event) => {
+              if (disposed || !window.YT) return;
+              const isNowPlaying = event.data === window.YT.PlayerState.PLAYING;
+              setPlaying(isNowPlaying);
+
+              if (event.data === window.YT.PlayerState.ENDED) {
+                lastEmittedStateRef.current = "pause";
+                onEndedRef.current?.();
+                return;
+              }
+
+              if (Date.now() < suppressUntilRef.current) return;
+              const player = playerRef.current;
+              if (!player) return;
+
+              if (isNowPlaying && lastEmittedStateRef.current !== "play") {
+                lastEmittedStateRef.current = "play";
+                onActionRef.current("play", player.getCurrentTime() || 0);
+              } else if (
+                event.data === window.YT.PlayerState.PAUSED &&
+                lastEmittedStateRef.current !== "pause"
+              ) {
+                lastEmittedStateRef.current = "pause";
+                onActionRef.current("pause", player.getCurrentTime() || 0);
+              }
+            },
+            onError: (event) => setPlayerError(event.data),
+          },
+        });
+      })
+      .catch(() => {
+        if (!disposed) setApiError(true);
+      });
+
+    return () => {
+      disposed = true;
+      if (liveTimeRef) liveTimeRef.current = null;
+      playerRef.current?.destroy();
+      playerRef.current = null;
+      loadedVideoIdRef.current = null;
+      setReady(false);
+    };
+  }, [applySync, liveTimeRef]);
+
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!ready || !player || !videoId || videoId === loadedVideoIdRef.current) return;
+
+    loadedVideoIdRef.current = videoId;
+    setPlayerError(null);
+    setCurrentTime(0);
+    setDuration(0);
+    suppressUntilRef.current = Date.now() + 1200;
+
+    if (syncRef.current?.isPlaying) {
+      lastEmittedStateRef.current = "play";
+      player.loadVideoById(videoId, 0);
+    } else {
+      lastEmittedStateRef.current = "pause";
+      player.cueVideoById(videoId, 0);
+    }
+  }, [ready, videoId]);
+
+  useEffect(() => {
+    if (!ready) return;
+    applySync(sync);
+  }, [ready, sync, applySync]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const timer = window.setInterval(() => {
+      const player = playerRef.current;
+      if (!player) return;
+      setCurrentTime(player.getCurrentTime() || 0);
+      setDuration(player.getDuration() || 0);
+      setMuted(player.isMuted());
+      if (window.YT) setPlaying(player.getPlayerState() === window.YT.PlayerState.PLAYING);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [ready]);
+
+  function perform(type: PlaybackSync["type"], time?: number) {
+    const player = playerRef.current;
+    if (!player || !videoId) return;
+    const now = player.getCurrentTime() || 0;
+    const nextTime = time ?? now;
+    suppressUntilRef.current = Date.now() + 900;
+
+    if (type === "play") {
+      lastEmittedStateRef.current = "play";
+      player.playVideo();
+    } else if (type === "pause") {
+      lastEmittedStateRef.current = "pause";
+      player.pauseVideo();
+    } else {
+      player.seekTo(nextTime, true);
+      setCurrentTime(nextTime);
+    }
+    onAction(type, nextTime);
+  }
+
+  function toggleMute() {
+    const player = playerRef.current;
+    if (!player) return;
+    if (player.isMuted()) {
+      player.unMute();
+      setMuted(false);
+    } else {
+      player.mute();
+      setMuted(true);
+    }
+  }
+
+  function requestFullscreen() {
+    const iframe = mountRef.current?.querySelector("iframe");
+    if (!iframe?.requestFullscreen) return;
+    void iframe.requestFullscreen().catch(() => undefined);
+  }
+
+  function formatTime(seconds: number) {
+    if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+    const total = Math.floor(seconds);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (hours > 0) {
+      return `${hours}:${minutes.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
+    }
+    return `${minutes}:${secs.toString().padStart(2, "0")}`;
+  }
+
+  const displayedTime = scrubTime ?? currentTime;
+
+  return (
+    <div className="panel overflow-hidden">
+      <div className="relative aspect-video bg-[#030508]">
+        <div ref={mountRef} className="youtube-player-frame absolute inset-0" />
+        {!videoId && (
+          <div className="absolute inset-0 z-10 grid place-items-center bg-[#030508]">
+            <div className="text-center">
+              <span className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-[#263448] bg-[#0b1018] text-blue-bright">
+                <Play size={23} fill="currentColor" />
+              </span>
+              <p className="text-sm font-medium text-[#dce4ef]">Tu sala está lista</p>
+              <p className="mt-1 text-xs text-muted">Añade un enlace de YouTube para empezar</p>
+            </div>
+          </div>
+        )}
+        {videoId && !ready && !apiError && (
+          <div className="absolute inset-0 z-10 grid place-items-center bg-[#030508] text-xs text-muted">
+            Cargando reproductor…
+          </div>
+        )}
+        {apiError && (
+          <div className="absolute inset-0 z-20 grid place-items-center bg-[#080b10] px-5 text-center">
+            <div className="max-w-sm">
+              <p className="text-sm font-semibold text-white">No se pudo cargar el reproductor de YouTube</p>
+              <p className="mt-2 text-xs leading-5 text-muted">
+                Revisa tu conexión o desactiva bloqueadores de scripts para youtube.com y recarga la página.
+              </p>
+            </div>
+          </div>
+        )}
+        {videoId && playerError !== null && (
+          <div className="absolute inset-0 z-20 grid place-items-center bg-[#080b10] px-5 text-center">
+            <div className="max-w-sm">
+              <p className="text-sm font-semibold text-white">YouTube no permite reproducir este video aquí</p>
+              <p className="mt-2 text-xs leading-5 text-muted">
+                Puede estar bloqueado para reproducción insertada o no estar disponible. Prueba otro video o ábrelo directamente en YouTube.
+              </p>
+              <a
+                href={`https://www.youtube.com/watch?v=${videoId}`}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-4 inline-flex rounded-lg bg-blue px-3 py-2 text-xs font-medium text-white hover:bg-blue-bright"
+              >
+                Abrir en YouTube
+              </a>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="flex items-center gap-3 border-t border-[#1c2838] px-4 py-3">
+        <button
+          type="button"
+          onClick={() => perform("seek", Math.max(0, currentTime - 10))}
+          disabled={!videoId || !ready}
+          aria-label="Retroceder 10 segundos"
+          className="text-muted transition hover:text-white disabled:opacity-30"
+        >
+          <RotateCcw size={17} />
+        </button>
+        <button
+          type="button"
+          onClick={() => perform(playing ? "pause" : "play")}
+          disabled={!videoId || !ready}
+          aria-label={playing ? "Pausar" : "Reproducir"}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue text-white transition hover:bg-blue-bright disabled:opacity-40"
+        >
+          {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="ml-0.5" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => perform("seek", Math.min(duration || currentTime + 10, currentTime + 10))}
+          disabled={!videoId || !ready}
+          aria-label="Avanzar 10 segundos"
+          className="text-muted transition hover:text-white disabled:opacity-30"
+        >
+          <RotateCw size={17} />
+        </button>
+        <span className="ml-1 min-w-[78px] text-[11px] tabular-nums text-muted">
+          {formatTime(displayedTime)} / {formatTime(duration)}
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={duration > 0 ? Math.floor(duration) : 0}
+          step={1}
+          value={Math.min(Math.floor(displayedTime), duration > 0 ? Math.floor(duration) : 0)}
+          disabled={!videoId || !ready || duration <= 0}
+          aria-label="Progreso del video"
+          onChange={(event) => setScrubTime(Number(event.target.value))}
+          onMouseUp={(event) => {
+            const target = Number(event.currentTarget.value);
+            setScrubTime(null);
+            perform("seek", target);
+          }}
+          onTouchEnd={(event) => {
+            const target = Number(event.currentTarget.value);
+            setScrubTime(null);
+            perform("seek", target);
+          }}
+          onKeyUp={(event) => {
+            if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+              const target = Number(event.currentTarget.value);
+              setScrubTime(null);
+              perform("seek", target);
+            }
+          }}
+          className="hidden h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-[#202b39] accent-blue disabled:cursor-default disabled:opacity-40 sm:block"
+        />
+        <button
+          type="button"
+          onClick={toggleMute}
+          disabled={!videoId || !ready}
+          aria-label={muted ? "Activar sonido" : "Silenciar"}
+          className="hidden text-muted transition hover:text-white disabled:opacity-30 sm:block"
+        >
+          {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+        </button>
+        <button
+          type="button"
+          onClick={requestFullscreen}
+          disabled={!videoId || !ready}
+          aria-label="Pantalla completa"
+          className="text-muted transition hover:text-white disabled:opacity-30"
+        >
+          <Maximize size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,225 @@
+"use client";
+
+import Link from "next/link";
+import { AlertCircle, ArrowRight, Loader2, Radio } from "lucide-react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { ChatPanel } from "@/components/Chat/ChatPanel";
+import { Playlist } from "@/components/Playlist/Playlist";
+import { YouTubePlayer } from "@/components/Player/YouTubePlayer";
+import { RoomHeader } from "@/components/RoomHeader";
+import { UserList } from "@/components/UserList/UserList";
+import { useRoom } from "@/hooks/useRoom";
+import { takeCachedRoom } from "@/lib/realtime/client";
+import { isValidRoomId } from "@/lib/room-validation";
+
+export default function RoomPage() {
+  const params = useParams<{ roomId: string }>();
+  const router = useRouter();
+  const roomId = (params.roomId ?? "").toUpperCase();
+  const validRoomId = isValidRoomId(roomId);
+
+  const [hydrated, setHydrated] = useState(false);
+  const [displayName, setDisplayName] = useState<string | null>(null);
+  const [nameInput, setNameInput] = useState("");
+  const [nameError, setNameError] = useState("");
+  const liveTimeRef = useRef<(() => number | null) | null>(null);
+
+  useEffect(() => {
+    const cached = validRoomId ? takeCachedRoom(roomId) : undefined;
+    const storedName = window.localStorage.getItem("daftrave-name")?.trim() ?? "";
+    const cachedName = cached?.snapshot.users.find((user) => user.id === cached.userId)?.name?.trim() ?? "";
+    const resolved = storedName || cachedName;
+
+    if (resolved) {
+      setDisplayName(resolved.slice(0, 24));
+      setNameInput(resolved.slice(0, 24));
+    } else if (cached?.hostCredential) {
+      setDisplayName("Anfitrión");
+    }
+    setHydrated(true);
+  }, [roomId, validRoomId]);
+
+  const getLiveTime = useCallback(() => liveTimeRef.current?.() ?? null, []);
+
+  const {
+    room,
+    userId,
+    connected,
+    error,
+    sync,
+    sendAction,
+    addVideo,
+    selectVideo,
+    removeVideo,
+    playNextVideo,
+    moveVideo,
+    sendMessage,
+    leaveRoom,
+  } = useRoom(roomId, hydrated ? displayName : null, getLiveTime);
+
+  function submitGuestName(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = nameInput.trim();
+    if (!trimmed) {
+      setNameError("Escribe tu nombre para que tus amigos sepan quién eres.");
+      return;
+    }
+    if (trimmed.length > 24) {
+      setNameError("Tu nombre debe tener 24 caracteres o menos.");
+      return;
+    }
+    window.localStorage.setItem("daftrave-name", trimmed);
+    setNameError("");
+    setDisplayName(trimmed);
+  }
+
+  function leave() {
+    leaveRoom();
+    router.push("/");
+  }
+
+  if (!validRoomId) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-ink px-5 text-white">
+        <div className="panel w-full max-w-md p-7 text-center">
+          <span className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-rose-400/10 text-rose-300">
+            <AlertCircle size={20} />
+          </span>
+          <h1 className="mt-4 text-lg font-semibold">Código de sala no válido</h1>
+          <p className="mt-2 text-sm text-muted">
+            Revisa el enlace o pide a tu amigo que te comparta de nuevo la invitación.
+          </p>
+          <Link
+            href="/"
+            className="mt-5 inline-flex rounded-lg bg-blue px-4 py-2.5 text-sm font-medium hover:bg-blue-bright"
+          >
+            Volver al inicio
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  if (hydrated && !displayName && !room) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-ink px-5 text-white">
+        <div className="panel w-full max-w-md p-7">
+          <div className="flex items-center gap-2.5 text-base font-bold tracking-tight">
+            <span className="grid h-8 w-8 place-items-center rounded-lg bg-blue/15 text-blue-bright">
+              <Radio size={17} />
+            </span>
+            daft<span className="-ml-2 text-blue-bright">Rave</span>
+          </div>
+          <h1 className="mt-5 text-lg font-semibold">Únete a la sala {roomId}</h1>
+          <p className="mt-1 text-sm text-muted">Elige un nombre para aparecer en el chat y en la sala.</p>
+          <form onSubmit={submitGuestName} className="mt-5">
+            <label htmlFor="guest-name" className="block text-xs font-medium text-[#cbd6e5]">
+              Tu nombre
+            </label>
+            <input
+              id="guest-name"
+              autoFocus
+              value={nameInput}
+              onChange={(event) => setNameInput(event.target.value)}
+              maxLength={24}
+              placeholder="¿Cómo te llamas?"
+              className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-sm text-white outline-none placeholder:text-[#65748a] focus:border-blue/70"
+            />
+            {nameError && (
+              <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/5 px-3 py-2 text-xs text-rose-200">
+                {nameError}
+              </p>
+            )}
+            <button
+              type="submit"
+              className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-blue text-sm font-semibold text-white transition hover:bg-blue-bright"
+            >
+              Entrar a la sala <ArrowRight size={16} />
+            </button>
+          </form>
+        </div>
+      </main>
+    );
+  }
+
+  if (!room) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-ink px-5 text-white">
+        <div className="panel w-full max-w-md p-7 text-center">
+          <span
+            className={`mx-auto grid h-11 w-11 place-items-center rounded-full ${
+              error ? "bg-rose-400/10 text-rose-300" : "bg-blue/15 text-blue-bright"
+            }`}
+          >
+            {error ? <AlertCircle size={20} /> : <Loader2 size={20} className="animate-spin" />}
+          </span>
+          <h1 className="mt-4 text-lg font-semibold">
+            {error ? "No se pudo entrar" : "Conectando con la sala…"}
+          </h1>
+          <p className="mt-2 text-sm text-muted">
+            {error || "Un momento, estamos preparando tu reproductor."}
+          </p>
+          {error && (
+            <Link
+              href="/"
+              className="mt-5 inline-flex rounded-lg bg-blue px-4 py-2.5 text-sm font-medium hover:bg-blue-bright"
+            >
+              Volver al inicio
+            </Link>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  const isHost = room.hostId === userId;
+
+  return (
+    <main className="min-h-screen bg-ink text-white">
+      <RoomHeader roomName={room.name} roomId={room.roomId} connected={connected} onLeave={leave} />
+      <div className="mx-auto max-w-[1600px] p-3 sm:p-5 lg:grid lg:h-[calc(100vh-72px)] lg:grid-cols-[minmax(0,1fr)_350px] lg:gap-4 lg:p-5">
+        <section className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-1">
+          <div className="flex items-center justify-between px-1 sm:hidden">
+            <div>
+              <h1 className="text-sm font-semibold">{room.name}</h1>
+              <p className="mt-0.5 text-xs text-muted">Sala {room.roomId}</p>
+            </div>
+            <span className="text-xs text-muted">{room.users.length} conectados</span>
+          </div>
+          {error && (
+            <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 px-3 py-2 text-xs text-rose-200">
+              {error}
+            </p>
+          )}
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-medium text-[#cbd6e5]">Ahora en reproducción</h2>
+            <a href="#playlist" className="text-xs text-blue-bright hover:text-white">
+              Ver videos siguientes ({room.playlist.length})
+            </a>
+          </div>
+          <YouTubePlayer
+            videoId={room.videoId}
+            sync={sync}
+            onAction={sendAction}
+            onEnded={isHost ? playNextVideo : undefined}
+            liveTimeRef={liveTimeRef}
+          />
+          <Playlist
+            videos={room.playlist}
+            currentVideoId={room.videoId}
+            isHost={isHost}
+            onAdd={addVideo}
+            onSelect={selectVideo}
+            onMove={moveVideo}
+            onRemove={removeVideo}
+          />
+          <UserList users={room.users} />
+        </section>
+        <div className="mt-4 lg:mt-0 lg:min-h-0">
+          <ChatPanel messages={room.messages} currentUserId={userId} onSend={sendMessage} />
+        </div>
+      </div>
+    </main>
+  );
+}
