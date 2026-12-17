@@ -4,7 +4,7 @@ Aplicación para ver videos de YouTube sincronizados con amigos. El video se rep
 
 ## Requisitos
 
-- Node.js 20.9 o posterior
+- Node.js 22 o posterior
 - npm
 - Cuenta de [Ably Realtime](https://ably.com/)
 

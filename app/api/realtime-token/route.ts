@@ -1,17 +1,17 @@
-import * as Ably from "ably";
+import { createHttpClient, type TokenParams } from "@ably/pubsub-server";
 import { NextRequest, NextResponse } from "next/server";
 import { getAblyApiKey, isValidRealtimeIdentity, isValidRoomId } from "@/lib/room-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-interface TokenParams {
+interface TokenRequestBody {
   roomId: string;
   clientId: string;
   hostCredential: string | null;
 }
 
-async function parsePostParams(request: NextRequest): Promise<TokenParams> {
+async function parsePostParams(request: NextRequest): Promise<TokenRequestBody> {
   const contentType = request.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
@@ -47,8 +47,9 @@ function describeAblyServerError(error: unknown): { message: string; status: num
     };
   }
   if (code >= 40100 && code < 40200) {
+    const detail = err?.message ? `: ${err.message}` : "";
     return {
-      message: `ABLY_API_KEY fue rechazada por Ably (código ${code}). Verifica que copiaste la clave completa y activa.`,
+      message: `ABLY_API_KEY fue rechazada por Ably (código ${code})${detail}`,
       status: 503,
     };
   }
@@ -81,7 +82,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const tokenParams: Ably.TokenParams = {
+  const tokenParams: TokenParams = {
     clientId,
     ttl: 3600 * 1000,
     capability: JSON.stringify({
@@ -90,9 +91,7 @@ export async function POST(request: NextRequest) {
   };
 
   try {
-    const ably = new Ably.Rest({ key: apiKey });
-    // Exchange for a ready-to-use TokenDetails on the server so clients on slow/unstable
-    // networks skip an extra round-trip to Ably REST and invalid keys fail fast with clear errors.
+    const ably = createHttpClient({ key: apiKey });
     const tokenDetails = await ably.auth.requestToken(tokenParams);
     return NextResponse.json(tokenDetails, {
       headers: { "Cache-Control": "no-store" },

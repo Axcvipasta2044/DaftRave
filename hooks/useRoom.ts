@@ -1,6 +1,13 @@
 "use client";
 
-import type * as Ably from "ably";
+import type {
+  ConnectionState,
+  ErrorInfo,
+  InboundMessage,
+  PresenceMessage,
+  PubSubClient,
+  RealtimeChannel,
+} from "@ably/pubsub-device";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cacheRoom,
@@ -31,7 +38,7 @@ function isVideoId(value: unknown): value is string {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{11}$/.test(value);
 }
 
-function presenceUser(member: Ably.PresenceMessage, hostId: string | null): RoomUser {
+function presenceUser(member: PresenceMessage, hostId: string | null): RoomUser {
   const data = member.data as { name?: unknown } | null;
   return {
     id: member.clientId,
@@ -81,7 +88,7 @@ function sanitizeMessages(messages: ChatMessage[]): ChatMessage[] {
     .slice(-100);
 }
 
-function describeConnectionReason(reason?: Ably.ErrorInfo | null): {
+function describeConnectionReason(reason?: ErrorInfo | null): {
   message: string;
   fatal: boolean;
 } {
@@ -139,8 +146,8 @@ export function useRoom(
   const displayNameRef = useRef(displayName ?? "Invitado");
   const getLiveTimeRef = useRef(getLiveTime);
   const lastPlaybackUpdateAtRef = useRef(Date.now());
-  const clientRef = useRef<Ably.RealtimeClient | null>(null);
-  const channelRef = useRef<Ably.RealtimeChannel | null>(null);
+  const clientRef = useRef<PubSubClient | null>(null);
+  const channelRef = useRef<RealtimeChannel | null>(null);
   const presenceUsersRef = useRef(new Map<string, RoomUser>());
   const waitingForSnapshotRef = useRef<(() => void) | null>(null);
   const outboxRef = useRef<QueuedChatPayload[]>([]);
@@ -212,8 +219,8 @@ export function useRoom(
 
     let disposed = false;
     let hasConnectedOnce = false;
-    let client: Ably.RealtimeClient | null = null;
-    let channel: Ably.RealtimeChannel | null = null;
+    let client: PubSubClient | null = null;
+    let channel: RealtimeChannel | null = null;
     let snapshotTimeout: ReturnType<typeof setTimeout> | null = null;
     let snapshotInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -321,7 +328,7 @@ export function useRoom(
         .catch(() => undefined);
     }
 
-    async function handleMessage(message: Ably.InboundMessage) {
+    async function handleMessage(message: InboundMessage) {
       const data = message.data as Record<string, unknown> | null;
       const current = roomRef.current;
       if (!data || !message.name) return;
@@ -544,8 +551,8 @@ export function useRoom(
         };
 
         const applyConnectionState = (
-          state: Ably.ConnectionState,
-          reason?: Ably.ErrorInfo | null,
+          state: ConnectionState,
+          reason?: ErrorInfo | null,
         ) => {
           if (disposed) return;
           if (state === "connected") {

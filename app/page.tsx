@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, Link2, Radio, Users, Youtube } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { cacheRoom, preloadAblySdk } from "@/lib/realtime/client";
+import { cacheRoom } from "@/lib/realtime/client";
 import { extractYouTubeId } from "@/lib/youtube";
 import type { RoomSnapshot } from "@/types";
 
@@ -19,7 +19,6 @@ export default function HomePage() {
   useEffect(() => {
     const savedName = window.localStorage.getItem("daftrave-name")?.trim();
     if (savedName) setDisplayName(savedName.slice(0, 24));
-    preloadAblySdk();
   }, []);
 
   function getDisplayName(): string | null {

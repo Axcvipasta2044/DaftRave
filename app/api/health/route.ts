@@ -1,4 +1,4 @@
-import * as Ably from "ably";
+import { createHttpClient } from "@ably/pubsub-server";
 import { NextRequest, NextResponse } from "next/server";
 import { getAblyApiKey, getSigningSecret } from "@/lib/room-auth";
 
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
 
   if (checkAbly && apiKey) {
     try {
-      const ably = new Ably.Rest({ key: apiKey });
+      const ably = createHttpClient({ key: apiKey });
       await ably.auth.requestToken({
         clientId: "healthcheck",
         ttl: 60 * 1000,

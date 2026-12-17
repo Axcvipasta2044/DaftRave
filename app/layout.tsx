@@ -30,7 +30,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="es">
       <head>
-        <link rel="preconnect" href="https://cdn.ably.com" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://realtime.ably.io" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://www.youtube.com" />
         <link rel="preconnect" href="https://i.ytimg.com" />
