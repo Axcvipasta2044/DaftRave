@@ -16,6 +16,7 @@ import {
   createRealtimeClient,
   takeCachedRoom,
 } from "@/lib/realtime/client";
+import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
 import { isGuestClientId, isHostClientId, isValidRoomId } from "@/lib/room-validation";
 import type {
   ChatMessage,
@@ -86,6 +87,20 @@ function isValidSnapshot(
   if (candidate.roomId !== expectedRoomId || candidate.hostId !== expectedHostId) return false;
   if (typeof candidate.name !== "string" || !candidate.name.trim()) return false;
   if (candidate.videoId !== null && !isVideoId(candidate.videoId)) return false;
+  if (
+    candidate.platform !== undefined &&
+    candidate.platform !== "youtube" &&
+    candidate.platform !== "crunchyroll"
+  ) {
+    return false;
+  }
+  if (
+    candidate.crunchyrollUrl !== undefined &&
+    candidate.crunchyrollUrl !== null &&
+    (typeof candidate.crunchyrollUrl !== "string" || !normalizeCrunchyrollUrl(candidate.crunchyrollUrl))
+  ) {
+    return false;
+  }
   if (
     typeof candidate.currentTime !== "number" ||
     !Number.isFinite(candidate.currentTime) ||
@@ -305,6 +320,10 @@ export function useRoom(
         : snapshot.users;
       const normalized: RoomSnapshot = {
         ...snapshot,
+        platform: snapshot.platform === "crunchyroll" ? "crunchyroll" : "youtube",
+        crunchyrollUrl: snapshot.crunchyrollUrl
+          ? normalizeCrunchyrollUrl(snapshot.crunchyrollUrl)
+          : null,
         name: snapshot.name.slice(0, 48),
         messages: sanitizeMessages(snapshot.messages),
         users,
@@ -435,6 +454,20 @@ export function useRoom(
             ? "Ahora eres el anfitrión de la sala."
             : `${targetUser.name} ahora es el anfitrión.`,
         );
+      } else if (message.name === "crunchyroll:set-url") {
+        if (message.clientId !== current.hostId || typeof data.url !== "string") return;
+        const normalizedUrl = normalizeCrunchyrollUrl(data.url);
+        if (!normalizedUrl) return;
+        const now = Date.now();
+        lastPlaybackUpdateAtRef.current = now;
+        updateRoom({
+          ...current,
+          platform: "crunchyroll",
+          crunchyrollUrl: normalizedUrl,
+          currentTime: 0,
+          isPlaying: false,
+        });
+        setSync({ type: "pause", currentTime: 0, isPlaying: false, sentAt: now });
       } else if (message.name === "playback:action") {
         if (!["play", "pause", "seek"].includes(String(data.type))) return;
         if (
@@ -794,6 +827,22 @@ export function useRoom(
     [publish],
   );
 
+  const setCrunchyrollUrl = useCallback(
+    (url: string) => {
+      if (roomRef.current?.hostId !== userIdRef.current) {
+        setNotice("Solo el anfitrión puede cambiar el episodio de Crunchyroll.");
+        return;
+      }
+      const normalizedUrl = normalizeCrunchyrollUrl(url);
+      if (!normalizedUrl) {
+        setNotice("Pega un enlace válido de episodio de Crunchyroll.");
+        return;
+      }
+      void publish("crunchyroll:set-url", { url: normalizedUrl });
+    },
+    [publish],
+  );
+
   const playNextVideo = useCallback(() => {
     const current = roomRef.current;
     if (!current || current.hostId !== userIdRef.current) return;
@@ -892,6 +941,7 @@ export function useRoom(
     addVideo,
     selectVideo,
     removeVideo,
+    setCrunchyrollUrl,
     transferHost,
     playNextVideo,
     moveVideo,

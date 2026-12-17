@@ -5,6 +5,8 @@ export type ConnectionStatus =
   | "disconnected"
   | "failed";
 
+export type RoomPlatform = "youtube" | "crunchyroll";
+
 export interface RoomUser {
   id: string;
   name: string;
@@ -30,11 +32,13 @@ export interface ChatMessage {
 export interface RoomSnapshot {
   roomId: string;
   name: string;
+  platform?: RoomPlatform;
   hostId: string;
   users: RoomUser[];
   messages: ChatMessage[];
   playlist: string[];
   videoId: string | null;
+  crunchyrollUrl?: string | null;
   currentTime: number;
   isPlaying: boolean;
 }

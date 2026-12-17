@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Link2, Radio, Users, Youtube } from "lucide-react";
+import { ArrowRight, Link2, Puzzle, Radio, Tv, Users, Youtube } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
 import { cacheRoom } from "@/lib/realtime/client";
 import { extractYouTubeId } from "@/lib/youtube";
-import type { RoomSnapshot } from "@/types";
+import type { RoomPlatform, RoomSnapshot } from "@/types";
 
 export default function HomePage() {
   const router = useRouter();
+  const [platform, setPlatform] = useState<RoomPlatform>("youtube");
   const [displayName, setDisplayName] = useState("");
   const [videoLink, setVideoLink] = useState("");
   const [roomCode, setRoomCode] = useState("");
@@ -40,10 +42,24 @@ export default function HomePage() {
     event.preventDefault();
     const name = getDisplayName();
     if (!name) return;
-    const videoId = extractYouTubeId(videoLink);
-    if (!videoId) {
-      setError("Pega un enlace válido de YouTube para iniciar la sala.");
-      return;
+
+    let videoId: string | null = null;
+    let crunchyrollUrl: string | null = null;
+
+    if (platform === "youtube") {
+      videoId = extractYouTubeId(videoLink);
+      if (!videoId) {
+        setError("Pega un enlace válido de YouTube para iniciar la sala.");
+        return;
+      }
+    } else {
+      crunchyrollUrl = normalizeCrunchyrollUrl(videoLink);
+      if (!crunchyrollUrl) {
+        setError(
+          "Pega un enlace válido de un episodio o serie de Crunchyroll (ej. crunchyroll.com/es/watch/...).",
+        );
+        return;
+      }
     }
 
     setBusy(true);
@@ -63,11 +79,13 @@ export default function HomePage() {
       const snapshot: RoomSnapshot = {
         roomId: result.roomId,
         name: `Sala de ${name}`,
+        platform,
         hostId: result.hostId,
         users: [user],
         messages: [],
         playlist: [],
         videoId,
+        crunchyrollUrl,
         currentTime: 0,
         isPlaying: false,
       };
@@ -91,18 +109,29 @@ export default function HomePage() {
     router.push(`/room/${code}`);
   }
 
+  const isCrunchyroll = platform === "crunchyroll";
+
   return (
     <main className="relative min-h-screen w-full overflow-x-hidden bg-ink px-4 text-white sm:px-6">
-      <header className="mx-auto flex h-[72px] w-full max-w-6xl items-center sm:h-[82px]">
+      <header className="mx-auto flex h-[72px] w-full max-w-6xl items-center gap-3 sm:h-[82px]">
         <Link href="/" className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-blue/30 bg-blue/10 text-blue-bright">
             <Radio size={19} />
           </span>
           daft<span className="-ml-2 text-blue-bright">Rave</span>
         </Link>
-        <span className="ml-auto hidden items-center gap-2 text-xs text-muted sm:flex">
-          <span className="h-2 w-2 rounded-full bg-emerald-400" /> Reproduce juntos, en tiempo real
-        </span>
+        <div className="ml-auto flex items-center gap-3">
+          <Link
+            href="/extension"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#263448] bg-[#0b1018] px-3 py-1.5 text-xs font-medium text-[#d9e3f2] transition hover:border-[#F47521]/60 hover:text-white"
+          >
+            <Puzzle size={14} className="text-[#F47521]" />
+            <span>Extensión</span>
+          </Link>
+          <span className="hidden items-center gap-2 text-xs text-muted sm:flex">
+            <span className="h-2 w-2 rounded-full bg-emerald-400" /> En tiempo real
+          </span>
+        </div>
       </header>
 
       <section className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-8 pb-12 pt-4 sm:gap-12 sm:pt-10 lg:min-h-[calc(100vh-82px)] lg:grid-cols-[1.05fr_.8fr] lg:gap-14 lg:pb-24">
@@ -116,11 +145,14 @@ export default function HomePage() {
             <span className="text-blue-bright">Anywhere.</span>
           </h1>
           <p className="mt-4 max-w-lg text-sm leading-6 text-muted sm:mt-6 sm:text-lg sm:leading-7">
-            Disfruta YouTube con tus amigos, estés donde estés. Crea una sala, comparte el código y dale al play.
+            Disfruta YouTube y Crunchyroll con tus amigos, estés donde estés. Crea una sala, comparte el código y dale al play.
           </p>
           <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2.5 text-xs text-[#a2afc2] sm:mt-9">
             <span className="flex items-center gap-2">
               <Youtube size={15} className="shrink-0 text-blue-bright" /> YouTube oficial
+            </span>
+            <span className="flex items-center gap-2">
+              <Tv size={15} className="shrink-0 text-[#F47521]" /> Crunchyroll (con tu cuenta)
             </span>
             <span className="flex items-center gap-2">
               <Users size={15} className="shrink-0 text-blue-bright" /> Sincronizado
@@ -133,9 +165,55 @@ export default function HomePage() {
 
         <div className="panel mx-auto w-full min-w-0 max-w-[440px] p-5 sm:p-8">
           <h2 className="text-lg font-semibold">Empieza a ver juntos</h2>
-          <p className="mt-1 text-sm text-muted">Elige un nombre y el video con el que empezará la sala.</p>
+          <p className="mt-1 text-sm text-muted">
+            Elige plataforma, tu nombre y el enlace para iniciar la sala.
+          </p>
+
+          <div
+            role="tablist"
+            aria-label="Plataforma de video"
+            className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-[#1c2838] bg-[#070b11] p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isCrunchyroll}
+              onClick={() => {
+                setPlatform("youtube");
+                setVideoLink("");
+                setError("");
+              }}
+              className={`flex h-10 items-center justify-center gap-2 rounded-lg text-xs font-semibold transition ${
+                !isCrunchyroll
+                  ? "bg-blue/20 text-white ring-1 ring-blue/60"
+                  : "text-muted hover:text-white"
+              }`}
+            >
+              <Youtube size={15} className={!isCrunchyroll ? "text-[#ff5555]" : "text-muted"} />
+              YouTube
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isCrunchyroll}
+              onClick={() => {
+                setPlatform("crunchyroll");
+                setVideoLink("");
+                setError("");
+              }}
+              className={`flex h-10 items-center justify-center gap-2 rounded-lg text-xs font-semibold transition ${
+                isCrunchyroll
+                  ? "bg-[#F47521]/20 text-white ring-1 ring-[#F47521]/60"
+                  : "text-muted hover:text-white"
+              }`}
+            >
+              <Tv size={15} className={isCrunchyroll ? "text-[#F47521]" : "text-muted"} />
+              Crunchyroll
+            </button>
+          </div>
+
           <form onSubmit={createRoom}>
-            <label className="mt-5 block text-xs font-medium text-[#cbd6e5] sm:mt-6" htmlFor="display-name">
+            <label className="mt-5 block text-xs font-medium text-[#cbd6e5]" htmlFor="display-name">
               Tu nombre
             </label>
             <input
@@ -147,22 +225,44 @@ export default function HomePage() {
               className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
             />
             <label className="mt-4 block text-xs font-medium text-[#cbd6e5]" htmlFor="start-video">
-              Video para empezar
+              {isCrunchyroll ? "Episodio de Crunchyroll" : "Video para empezar"}
             </label>
             <input
               id="start-video"
               type="url"
               value={videoLink}
               onChange={(event) => setVideoLink(event.target.value)}
-              placeholder="Pega un enlace de YouTube"
+              placeholder={
+                isCrunchyroll
+                  ? "https://www.crunchyroll.com/es/watch/..."
+                  : "Pega un enlace de YouTube"
+              }
               className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
             />
+            {isCrunchyroll && (
+              <p className="mt-2 text-[11px] leading-4 text-[#a2afc2]">
+                Cada persona abre Crunchyroll con su propia cuenta.{" "}
+                <Link href="/extension" className="font-medium text-[#F47521] underline underline-offset-2 hover:text-white">
+                  Instala la extensión gratis
+                </Link>{" "}
+                para sincronizar play, pausa y chat sobre Crunchyroll.
+              </p>
+            )}
             <button
               type="submit"
               disabled={busy}
-              className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-blue text-sm font-semibold text-white transition hover:bg-blue-bright disabled:cursor-wait disabled:opacity-60"
+              className={`mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-lg text-sm font-semibold text-white transition disabled:cursor-wait disabled:opacity-60 ${
+                isCrunchyroll
+                  ? "bg-[#F47521] hover:bg-[#ff8a3d]"
+                  : "bg-blue hover:bg-blue-bright"
+              }`}
             >
-              {busy ? "Conectando…" : "Crear sala"} {!busy && <ArrowRight size={16} />}
+              {busy
+                ? "Conectando…"
+                : isCrunchyroll
+                  ? "Crear sala de Crunchyroll"
+                  : "Crear sala"}{" "}
+              {!busy && <ArrowRight size={16} />}
             </button>
           </form>
           <div className="my-5 flex items-center gap-3 text-[10px] uppercase tracking-[.15em] text-[#65748a] sm:my-6">
@@ -198,14 +298,17 @@ export default function HomePage() {
             </p>
           )}
           <p className="mt-5 text-center text-[10px] leading-5 text-[#65748a] sm:mt-6">
-            Los videos se reproducen directamente desde YouTube.
+            YouTube se reproduce desde su reproductor oficial y Crunchyroll con la cuenta de cada usuario.
             <br />
             daftRave no almacena ni retransmite contenido.
           </p>
         </div>
       </section>
-      <footer className="mx-auto w-full max-w-6xl border-t border-[#172231] py-5 text-xs text-[#65748a]">
-        daftRave · Hecho para ver juntos
+      <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-[#172231] py-5 text-xs text-[#65748a]">
+        <span>daftRave · Hecho para ver juntos</span>
+        <Link href="/extension" className="text-[#9cb1ca] hover:text-white">
+          Descargar extensión gratuita para Crunchyroll →
+        </Link>
       </footer>
     </main>
   );

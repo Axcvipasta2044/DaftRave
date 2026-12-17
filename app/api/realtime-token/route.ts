@@ -1,5 +1,6 @@
 import { createHttpClient, type TokenParams } from "@ably/pubsub-server";
 import { NextRequest, NextResponse } from "next/server";
+import { getExtensionCorsHeaders } from "@/lib/cors";
 import { getAblyApiKey, isValidRealtimeIdentity, isValidRoomId } from "@/lib/room-auth";
 
 export const runtime = "nodejs";
@@ -61,14 +62,23 @@ function describeAblyServerError(error: unknown): { message: string; status: num
   };
 }
 
+export async function OPTIONS(request: NextRequest) {
+  return new NextResponse(null, {
+    status: 204,
+    headers: getExtensionCorsHeaders(request),
+  });
+}
+
 export async function POST(request: NextRequest) {
+  const headers = {
+    "Cache-Control": "no-store",
+    ...getExtensionCorsHeaders(request),
+  };
+
   const { roomId, clientId, hostCredential } = await parsePostParams(request);
 
   if (!isValidRoomId(roomId) || !isValidRealtimeIdentity(roomId, clientId, hostCredential)) {
-    return NextResponse.json(
-      { error: "Identidad de sala no válida." },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
-    );
+    return NextResponse.json({ error: "Identidad de sala no válida." }, { status: 400, headers });
   }
 
   const apiKey = getAblyApiKey();
@@ -78,7 +88,7 @@ export async function POST(request: NextRequest) {
         error:
           "ABLY_API_KEY no está configurada o tiene un formato inválido (debe ser appId.keyId:secret).",
       },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
+      { status: 503, headers },
     );
   }
 
@@ -93,15 +103,10 @@ export async function POST(request: NextRequest) {
   try {
     const ably = createHttpClient({ key: apiKey });
     const tokenDetails = await ably.auth.requestToken(tokenParams);
-    return NextResponse.json(tokenDetails, {
-      headers: { "Cache-Control": "no-store" },
-    });
+    return NextResponse.json(tokenDetails, { headers });
   } catch (error) {
     console.error("Could not issue Ably token:", error);
     const { message, status } = describeAblyServerError(error);
-    return NextResponse.json(
-      { error: message },
-      { status, headers: { "Cache-Control": "no-store" } },
-    );
+    return NextResponse.json({ error: message }, { status, headers });
   }
 }

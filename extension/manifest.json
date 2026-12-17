@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "daftRave — Crunchyroll Watch Party",
+  "version": "1.0.0",
+  "description": "Sincroniza Crunchyroll con amigos usando tu propia cuenta, con chat y respuestas en tiempo real.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://*.crunchyroll.com/*",
+    "https://static.crunchyroll.com/*",
+    "https://*.vercel.app/*",
+    "http://localhost:3000/*"
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "daftrave@daftrave.app",
+      "strict_min_version": "121.0"
+    }
+  },
+  "icons": {
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "daftRave",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.crunchyroll.com/*", "https://crunchyroll.com/*"],
+      "js": ["vendor/ably-device.min.js", "content-top.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://*.crunchyroll.com/*", "https://static.crunchyroll.com/*"],
+      "all_frames": true,
+      "js": ["content-video.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://*.vercel.app/*", "http://localhost:3000/*"],
+      "js": ["content-daftrave.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ChatPanel } from "@/components/Chat/ChatPanel";
 import { Playlist } from "@/components/Playlist/Playlist";
+import { CrunchyrollPanel } from "@/components/Player/CrunchyrollPanel";
 import { YouTubePlayer } from "@/components/Player/YouTubePlayer";
 import { RoomHeader } from "@/components/RoomHeader";
 import { UserList } from "@/components/UserList/UserList";
@@ -54,6 +55,7 @@ export default function RoomPage() {
     addVideo,
     selectVideo,
     removeVideo,
+    setCrunchyrollUrl,
     transferHost,
     playNextVideo,
     moveVideo,
@@ -191,6 +193,7 @@ export default function RoomPage() {
   }
 
   const isHost = room.hostId === userId;
+  const isCrunchyroll = room.platform === "crunchyroll";
   const bannerMessage = fatalError || notice;
 
   return (
@@ -233,19 +236,38 @@ export default function RoomPage() {
             </div>
           )}
           <div className="flex items-center justify-between px-1">
-            <h2 className="text-xs font-medium text-[#cbd6e5]">Ahora en reproducción</h2>
-            <a href="#playlist" className="text-xs text-blue-bright hover:text-white">
-              Ver videos siguientes ({room.playlist.length})
-            </a>
+            <h2 className="text-xs font-medium text-[#cbd6e5]">
+              {isCrunchyroll ? "Sincronización Crunchyroll" : "Ahora en reproducción"}
+            </h2>
+            {!isCrunchyroll && (
+              <a href="#playlist" className="text-xs text-blue-bright hover:text-white">
+                Ver videos siguientes ({room.playlist.length})
+              </a>
+            )}
           </div>
-          <YouTubePlayer
-            videoId={room.videoId}
-            sync={sync}
-            onAction={sendAction}
-            onEnded={isHost ? playNextVideo : undefined}
-            onRequestSync={!isHost ? requestSync : undefined}
-            liveTimeRef={liveTimeRef}
-          />
+          {isCrunchyroll ? (
+            <CrunchyrollPanel
+              roomId={room.roomId}
+              crunchyrollUrl={room.crunchyrollUrl ?? null}
+              isHost={isHost}
+              initialTime={room.currentTime}
+              initialPlaying={room.isPlaying}
+              sync={sync}
+              onAction={sendAction}
+              onChangeUrl={setCrunchyrollUrl}
+              onRequestSync={!isHost ? requestSync : undefined}
+              liveTimeRef={liveTimeRef}
+            />
+          ) : (
+            <YouTubePlayer
+              videoId={room.videoId}
+              sync={sync}
+              onAction={sendAction}
+              onEnded={isHost ? playNextVideo : undefined}
+              onRequestSync={!isHost ? requestSync : undefined}
+              liveTimeRef={liveTimeRef}
+            />
+          )}
         </div>
 
         <div className="min-w-0 lg:sticky lg:top-5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[calc(100vh-112px)]">
@@ -258,15 +280,17 @@ export default function RoomPage() {
         </div>
 
         <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2">
-          <Playlist
-            videos={room.playlist}
-            currentVideoId={room.videoId}
-            isHost={isHost}
-            onAdd={addVideo}
-            onSelect={selectVideo}
-            onMove={moveVideo}
-            onRemove={removeVideo}
-          />
+          {!isCrunchyroll && (
+            <Playlist
+              videos={room.playlist}
+              currentVideoId={room.videoId}
+              isHost={isHost}
+              onAdd={addVideo}
+              onSelect={selectVideo}
+              onMove={moveVideo}
+              onRemove={removeVideo}
+            />
+          )}
           <UserList
             users={room.users}
             currentUserId={userId}

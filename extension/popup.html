@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>daftRave</title>
+    <style>
+      * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+      body {
+        margin: 0; width: 320px; background: #05070b; color: #f5f8ff; padding: 14px;
+      }
+      .brand { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+      .brand span { color: #299dff; }
+      .badge {
+        margin-left: auto; font-size: 10px; font-weight: 700;
+        color: #ff9a57; background: rgba(244,117,33,.15);
+        border: 1px solid rgba(244,117,33,.35); border-radius: 999px; padding: 2px 8px;
+      }
+      .card {
+        background: #0b1018; border: 1px solid #1c2838; border-radius: 12px; padding: 12px;
+      }
+      label { display: block; font-size: 11px; color: #cbd6e5; margin-bottom: 5px; }
+      input {
+        width: 100%; height: 36px; border-radius: 8px; border: 1px solid #263448;
+        background: #080d14; color: #fff; padding: 0 10px; font-size: 13px; outline: none;
+      }
+      input:focus { border-color: #299dff; }
+      .btn {
+        width: 100%; height: 38px; margin-top: 10px; border: none; border-radius: 8px;
+        font-size: 13px; font-weight: 600; color: #fff; cursor: pointer;
+      }
+      .btn-orange { background: #f47521; }
+      .btn-orange:hover { background: #ff8a3d; }
+      .btn-blue { background: #1677ff; }
+      .btn-blue:hover { background: #299dff; }
+      .btn-ghost {
+        background: transparent; border: 1px solid #263448; color: #dce4ef;
+      }
+      .btn:disabled { opacity: .5; cursor: not-allowed; }
+      .row { display: flex; gap: 6px; margin-top: 6px; }
+      .row input { flex: 1; text-transform: uppercase; letter-spacing: .12em; }
+      .row .btn { width: auto; margin-top: 0; padding: 0 14px; height: 36px; }
+      .divider {
+        display: flex; align-items: center; gap: 8px; margin: 12px 0;
+        font-size: 10px; text-transform: uppercase; color: #65748a; letter-spacing: .1em;
+      }
+      .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: #1c2838; }
+      .msg {
+        margin-top: 10px; padding: 8px 10px; border-radius: 8px; font-size: 11px;
+        background: rgba(244,63,94,.1); border: 1px solid rgba(244,63,94,.25); color: #fecdd3;
+      }
+      .info {
+        margin-top: 8px; font-size: 11px; color: #8290a5; line-height: 1.4;
+      }
+      details { margin-top: 10px; font-size: 11px; color: #8290a5; }
+      summary { cursor: pointer; }
+      .hidden { display: none; }
+    </style>
+  </head>
+  <body>
+    <div class="brand">
+      daft<span>Rave</span>
+      <span class="badge">Crunchyroll</span>
+    </div>
+
+    <div id="active-box" class="card hidden">
+      <div style="font-size:12px;color:#cbd6e5;">Conectado a la sala <strong id="active-code" style="color:#ff9a57;"></strong></div>
+      <button id="toggle-overlay" class="btn btn-blue">Mostrar / ocultar chat</button>
+      <button id="leave-room" class="btn btn-ghost">Salir de la sala</button>
+    </div>
+
+    <div id="setup-box" class="card">
+      <label for="display-name">Tu nombre</label>
+      <input id="display-name" maxlength="24" placeholder="¿Cómo te llamas?" />
+
+      <button id="create-btn" class="btn btn-orange">Crear sala en esta pestaña</button>
+
+      <div class="divider">o únete con código</div>
+
+      <label for="room-code">Código de sala</label>
+      <div class="row">
+        <input id="room-code" maxlength="8" placeholder="A1B2C3D4" />
+        <button id="join-btn" class="btn btn-blue">Unirse</button>
+      </div>
+
+      <p id="tab-hint" class="info"></p>
+      <p id="error-box" class="msg hidden"></p>
+
+      <details>
+        <summary>Servidor daftRave</summary>
+        <div style="margin-top:6px;">
+          <input id="server-url" type="url" placeholder="https://daftrave.vercel.app" />
+        </div>
+      </details>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

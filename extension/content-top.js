@@ -1,0 +1,1015 @@
+(() => {
+  const ROOM_ID_RE = /^[A-F0-9]{8}$/;
+  const CLIENT_ID_RE = /^(?:host\.[a-f0-9]{32}\.[A-Za-z0-9_-]{43}|guest\.[a-f0-9-]{36})$/;
+  const DEFAULT_SERVER_URL = "https://daftrave.vercel.app";
+
+  const state = {
+    roomId: "",
+    userId: "",
+    hostCredential: null,
+    displayName: "Invitado",
+    serverUrl: DEFAULT_SERVER_URL,
+    connectionStatus: "disconnected",
+    notice: "",
+    room: null,
+    client: null,
+    channel: null,
+    presenceUsers: new Map(),
+    liveTime: 0,
+    livePlaying: false,
+    lastSyncAt: Date.now(),
+    replyingTo: null,
+    confirmHostId: null,
+    collapsed: false,
+    mounted: false,
+    waitingForSnapshot: false,
+    snapshotInterval: null,
+    snapshotTimeout: null,
+    pendingEpisodeUrl: null,
+    outbox: [],
+  };
+
+  let shadowRoot = null;
+  let els = {};
+
+  function normalizeUrl(input) {
+    try {
+      const url = new URL(input);
+      if (url.hostname === "crunchyroll.com" || url.hostname === "www.crunchyroll.com") {
+        url.protocol = "https:";
+        url.hostname = "www.crunchyroll.com";
+        url.hash = "";
+        return url.toString();
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  function apiFetch(path, body) {
+    return new Promise((resolve) => {
+      chrome.runtime.sendMessage(
+        { type: "DAFTRIVE_API_FETCH", serverUrl: state.serverUrl, path, body },
+        (response) => {
+          if (chrome.runtime.lastError || !response) {
+            resolve({ ok: false, status: 0, data: { error: "Error de comunicación con la extensión." } });
+            return;
+          }
+          resolve(response);
+        },
+      );
+    });
+  }
+
+  function sendVideoCmd(cmd, currentTime, isPlaying, sentAt) {
+    chrome.runtime
+      .sendMessage({
+        type: "DAFTRIVE_VIDEO_CMD",
+        cmd,
+        currentTime,
+        isPlaying,
+        sentAt: sentAt || Date.now(),
+      })
+      .catch(() => undefined);
+  }
+
+  function sanitizeReply(reply) {
+    if (!reply || typeof reply !== "object") return undefined;
+    if (typeof reply.id !== "string" || typeof reply.userName !== "string" || typeof reply.text !== "string") {
+      return undefined;
+    }
+    const text = reply.text.trim();
+    const userName = reply.userName.trim();
+    if (!reply.id.trim() || !userName || !text) return undefined;
+    return { id: reply.id.slice(0, 64), userName: userName.slice(0, 24), text: text.slice(0, 140) };
+  }
+
+  function clearSnapshotTimers() {
+    if (state.snapshotInterval) clearInterval(state.snapshotInterval);
+    if (state.snapshotTimeout) clearTimeout(state.snapshotTimeout);
+    state.snapshotInterval = null;
+    state.snapshotTimeout = null;
+  }
+
+  function isHost() {
+    return Boolean(state.room && state.room.hostId === state.userId);
+  }
+
+  function publish(eventName, data) {
+    if (!state.channel) return Promise.resolve(false);
+    return state.channel
+      .publish(eventName, data)
+      .then(() => true)
+      .catch(() => false);
+  }
+
+  async function flushOutbox() {
+    if (!state.channel || state.outbox.length === 0) return;
+    const copy = [...state.outbox];
+    for (const item of copy) {
+      const ok = await publish("chat:send", item);
+      if (!ok) break;
+      state.outbox = state.outbox.filter((entry) => entry.id !== item.id);
+    }
+  }
+
+  function updatePresenceUsers() {
+    if (!state.room) return;
+    const map = new Map(state.presenceUsers);
+    if (!map.has(state.userId)) {
+      map.set(state.userId, {
+        id: state.userId,
+        name: state.displayName,
+        isHost: state.userId === state.room.hostId,
+      });
+    }
+    state.room.users = Array.from(map.values()).map((u) => ({
+      ...u,
+      isHost: u.id === state.room.hostId,
+    }));
+    renderUI();
+  }
+
+  async function syncPresence() {
+    if (!state.channel) return;
+    try {
+      await state.channel.presence.enter({ name: state.displayName });
+      const members = await state.channel.presence.get();
+      state.presenceUsers = new Map(
+        members.map((m) => [
+          m.clientId,
+          {
+            id: m.clientId,
+            name: m.data && typeof m.data.name === "string" && m.data.name.trim()
+              ? m.data.name.trim().slice(0, 24)
+              : "Invitado",
+            isHost: state.room ? m.clientId === state.room.hostId : false,
+          },
+        ]),
+      );
+      updatePresenceUsers();
+    } catch {
+      // Presence is best-effort.
+    }
+  }
+
+  function computeAccurateTime() {
+    if (Number.isFinite(state.liveTime) && state.liveTime >= 0) {
+      return state.liveTime;
+    }
+    if (!state.room) return 0;
+    if (!state.room.isPlaying) return state.room.currentTime || 0;
+    return (state.room.currentTime || 0) + Math.max(0, (Date.now() - state.lastSyncAt) / 1000);
+  }
+
+  function handleInboundMessage(message) {
+    const data = message && message.data;
+    if (!data || !message.name) return;
+    const current = state.room;
+
+    if (message.name === "room:request-state") {
+      if (!current || current.hostId !== state.userId || typeof data.requesterId !== "string") return;
+      const now = Date.now();
+      void publish("room:state", {
+        targetId: data.requesterId,
+        sentAt: now,
+        snapshot: {
+          ...current,
+          platform: "crunchyroll",
+          crunchyrollUrl: current.crunchyrollUrl || normalizeUrl(window.location.href),
+          currentTime: computeAccurateTime(),
+          isPlaying: state.livePlaying,
+          messages: current.messages.map(({ pending: _p, ...m }) => m).slice(-100),
+        },
+      });
+      return;
+    }
+
+    if (message.name === "room:state") {
+      const senderId = message.clientId || "";
+      if (
+        data.targetId !== state.userId ||
+        !CLIENT_ID_RE.test(senderId) ||
+        !data.snapshot ||
+        data.snapshot.roomId !== state.roomId ||
+        data.snapshot.hostId !== senderId
+      ) {
+        return;
+      }
+      if (current && current.hostId !== senderId) return;
+
+      const sentAt = typeof data.sentAt === "number" ? data.sentAt : Date.now();
+      state.waitingForSnapshot = false;
+      clearSnapshotTimers();
+      state.lastSyncAt = sentAt;
+      state.room = {
+        ...data.snapshot,
+        platform: data.snapshot.platform || "crunchyroll",
+        messages: Array.isArray(data.snapshot.messages) ? data.snapshot.messages.slice(-100) : [],
+        users: state.presenceUsers.size
+          ? Array.from(state.presenceUsers.values()).map((u) => ({
+              ...u,
+              isHost: u.id === data.snapshot.hostId,
+            }))
+          : Array.isArray(data.snapshot.users)
+            ? data.snapshot.users
+            : [],
+      };
+      state.notice = "";
+      checkEpisodeMismatch(state.room.crunchyrollUrl);
+      sendVideoCmd(
+        state.room.isPlaying ? "play" : "pause",
+        state.room.currentTime || 0,
+        Boolean(state.room.isPlaying),
+        sentAt,
+      );
+      renderUI();
+      return;
+    }
+
+    if (!current) return;
+
+    if (message.name === "playback:action") {
+      if (!["play", "pause", "seek"].includes(String(data.type))) return;
+      if (typeof data.currentTime !== "number" || !Number.isFinite(data.currentTime) || data.currentTime < 0) {
+        return;
+      }
+      const sentAt = typeof data.sentAt === "number" ? data.sentAt : Date.now();
+      const isPlaying =
+        data.type === "play" ? true : data.type === "pause" ? false : Boolean(current.isPlaying);
+      current.currentTime = data.currentTime;
+      current.isPlaying = isPlaying;
+      state.lastSyncAt = sentAt;
+
+      if (message.clientId !== state.userId) {
+        state.liveTime = data.currentTime;
+        state.livePlaying = isPlaying;
+        sendVideoCmd(data.type, data.currentTime, isPlaying, sentAt);
+      }
+      renderUI();
+    } else if (message.name === "crunchyroll:set-url") {
+      if (message.clientId !== current.hostId || typeof data.url !== "string") return;
+      const normalized = normalizeUrl(data.url);
+      if (!normalized) return;
+      current.crunchyrollUrl = normalized;
+      current.currentTime = 0;
+      current.isPlaying = false;
+      checkEpisodeMismatch(normalized);
+      renderUI();
+    } else if (message.name === "host:transfer") {
+      const targetUserId = typeof data.targetUserId === "string" ? data.targetUserId : "";
+      if (message.clientId !== current.hostId || !CLIENT_ID_RE.test(targetUserId) || targetUserId === current.hostId) {
+        return;
+      }
+      const target =
+        state.presenceUsers.get(targetUserId) || current.users.find((u) => u.id === targetUserId);
+      if (!target) return;
+      current.hostId = targetUserId;
+      current.users = current.users.map((u) => ({ ...u, isHost: u.id === targetUserId }));
+      state.notice =
+        targetUserId === state.userId
+          ? "Ahora eres el anfitrión de la sala."
+          : `${target.name} ahora es el anfitrión.`;
+      renderUI();
+    } else if (message.name === "chat:send") {
+      if (typeof data.text !== "string" || !data.text.trim() || data.text.length > 500) return;
+      const senderId = message.clientId || "";
+      const sender =
+        state.presenceUsers.get(senderId) ||
+        current.users.find((u) => u.id === senderId) ||
+        (senderId
+          ? {
+              id: senderId,
+              name: typeof data.userName === "string" && data.userName.trim()
+                ? data.userName.trim().slice(0, 24)
+                : "Invitado",
+              isHost: senderId === current.hostId,
+            }
+          : null);
+      if (!sender) return;
+
+      const msgId = typeof data.id === "string" && data.id ? data.id : crypto.randomUUID();
+      const replyTo = sanitizeReply(data.replyTo);
+      const confirmed = {
+        id: msgId,
+        userId: sender.id,
+        userName: sender.name,
+        text: data.text.trim(),
+        timestamp: typeof data.timestamp === "number" ? data.timestamp : Date.now(),
+        ...(replyTo ? { replyTo } : {}),
+        pending: false,
+      };
+      state.outbox = state.outbox.filter((item) => item.id !== msgId);
+
+      const idx = current.messages.findIndex((m) => m.id === msgId);
+      if (idx >= 0) {
+        current.messages[idx] = confirmed;
+      } else {
+        current.messages = [...current.messages, confirmed].slice(-100);
+      }
+      renderUI();
+    }
+  }
+
+  function checkEpisodeMismatch(targetUrl) {
+    const currentNormalized = normalizeUrl(window.location.href);
+    const normalizedTarget = targetUrl ? normalizeUrl(targetUrl) : null;
+    if (normalizedTarget && currentNormalized && normalizedTarget !== currentNormalized) {
+      state.pendingEpisodeUrl = `${normalizedTarget}#daftrave=${state.roomId}`;
+    } else {
+      state.pendingEpisodeUrl = null;
+    }
+  }
+
+  function disconnectRoom() {
+    clearSnapshotTimers();
+    state.waitingForSnapshot = false;
+    state.outbox = [];
+    if (state.channel) {
+      try {
+        state.channel.presence.leave().catch(() => undefined);
+        state.channel.presence.unsubscribe();
+        state.channel.unsubscribe();
+      } catch {
+        // ignore
+      }
+    }
+    if (state.client) {
+      try {
+        state.client.close();
+      } catch {
+        // ignore
+      }
+    }
+    state.client = null;
+    state.channel = null;
+    state.room = null;
+    state.roomId = "";
+    state.connectionStatus = "disconnected";
+    state.notice = "";
+    state.replyingTo = null;
+    state.pendingEpisodeUrl = null;
+    chrome.storage.local.remove(["activeSession"]).catch(() => undefined);
+    renderUI();
+  }
+
+  async function connectRoom({ roomId, displayName, serverUrl, hostId, hostCredential }) {
+    disconnectRoom();
+    if (!ROOM_ID_RE.test(roomId)) return;
+
+    state.roomId = roomId;
+    state.displayName = (displayName || "Invitado").trim().slice(0, 24) || "Invitado";
+    state.serverUrl = (serverUrl || DEFAULT_SERVER_URL).replace(/\/+$/, "");
+    state.userId = hostId || `guest.${crypto.randomUUID()}`;
+    state.hostCredential = hostCredential || null;
+    state.connectionStatus = "connecting";
+    state.notice = "";
+    state.collapsed = false;
+    ensureMounted();
+
+    if (hostId && hostCredential) {
+      state.room = {
+        roomId,
+        name: `Sala de ${state.displayName}`,
+        platform: "crunchyroll",
+        hostId,
+        users: [{ id: hostId, name: state.displayName, isHost: true }],
+        messages: [],
+        playlist: [],
+        videoId: null,
+        crunchyrollUrl: normalizeUrl(window.location.href),
+        currentTime: state.liveTime || 0,
+        isPlaying: state.livePlaying,
+      };
+    }
+
+    await chrome.storage.local
+      .set({
+        displayName: state.displayName,
+        serverUrl: state.serverUrl,
+        activeSession: {
+          roomId: state.roomId,
+          userId: state.userId,
+          hostCredential: state.hostCredential,
+        },
+      })
+      .catch(() => undefined);
+
+    if (!window.AblyPubSub || typeof window.AblyPubSub.createClient !== "function") {
+      state.connectionStatus = "failed";
+      state.notice = "No se pudo iniciar Ably v3 en la extensión.";
+      renderUI();
+      return;
+    }
+
+    const authParams = {
+      roomId: state.roomId,
+      clientId: state.userId,
+    };
+    if (state.hostCredential) authParams.hostCredential = state.hostCredential;
+
+    const client = window.AblyPubSub.createClient({
+      clientId: state.userId,
+      echoMessages: true,
+      queueMessages: true,
+      disableConnectivityCheck: true,
+      disconnectedRetryTimeout: 3000,
+      suspendedRetryTimeout: 10000,
+      realtimeRequestTimeout: 25000,
+      httpRequestTimeout: 25000,
+      authCallback: (_tokenParams, callback) => {
+        void apiFetch("/api/realtime-token", authParams).then((res) => {
+          if (!res.ok || !res.data || res.data.error) {
+            const msg = (res.data && res.data.error) || "Error de autenticación con daftRave.";
+            state.notice = msg;
+            renderUI();
+            callback(msg, null);
+            return;
+          }
+          callback(null, res.data);
+        });
+      },
+    });
+
+    state.client = client;
+    const channel = client.channels.get(`daftrave:${roomId}`);
+    state.channel = channel;
+
+    const applyConnState = (connState, reason) => {
+      if (connState === "connected") {
+        state.connectionStatus = "connected";
+        state.notice = "";
+        void channel
+          .attach()
+          .catch(() => undefined)
+          .then(() => {
+            void flushOutbox();
+            void syncPresence();
+            if (state.waitingForSnapshot) {
+              void publish("room:request-state", { requesterId: state.userId });
+            }
+          });
+      } else if (connState === "connecting") {
+        state.connectionStatus = "connecting";
+      } else if (connState === "disconnected" || connState === "suspended") {
+        state.connectionStatus = "reconnecting";
+        state.notice = reason && reason.code ? `Red inestable (${reason.code})…` : "Reconectando…";
+      } else if (connState === "failed") {
+        state.connectionStatus = "failed";
+        state.notice =
+          reason && reason.message ? reason.message : "No se pudo conectar al servicio realtime.";
+      }
+      renderUI();
+    };
+
+    client.connection.on((change) => applyConnState(change.current, change.reason));
+    void channel.subscribe(handleInboundMessage).catch(() => undefined);
+    void channel.presence
+      .subscribe((member) => {
+        if (member.action === "leave" || member.action === "absent") {
+          state.presenceUsers.delete(member.clientId);
+        } else {
+          state.presenceUsers.set(member.clientId, {
+            id: member.clientId,
+            name:
+              member.data && typeof member.data.name === "string" && member.data.name.trim()
+                ? member.data.name.trim().slice(0, 24)
+                : "Invitado",
+            isHost: state.room ? member.clientId === state.room.hostId : false,
+          });
+        }
+        updatePresenceUsers();
+      })
+      .catch(() => undefined);
+
+    applyConnState(client.connection.state, client.connection.errorReason);
+
+    if (!state.room) {
+      state.waitingForSnapshot = true;
+      void publish("room:request-state", { requesterId: state.userId });
+      state.snapshotInterval = setInterval(() => {
+        if (state.waitingForSnapshot) {
+          void publish("room:request-state", { requesterId: state.userId });
+        }
+      }, 3500);
+      state.snapshotTimeout = setTimeout(() => {
+        if (!state.waitingForSnapshot) return;
+        state.waitingForSnapshot = false;
+        clearSnapshotTimers();
+        state.notice = "No respondió el anfitrión. Verifica el código o reintenta.";
+        renderUI();
+      }, 25000);
+    }
+
+    sendVideoCmd("getState", 0, false, Date.now());
+    renderUI();
+  }
+
+  function sendChatMessage(text) {
+    const trimmed = text.trim();
+    if (!trimmed || trimmed.length > 500 || !state.room) return;
+    const payload = {
+      id: crypto.randomUUID(),
+      userName: state.displayName,
+      text: trimmed,
+      timestamp: Date.now(),
+      ...(state.replyingTo ? { replyTo: state.replyingTo } : {}),
+    };
+    state.room.messages = [
+      ...state.room.messages,
+      { ...payload, userId: state.userId, pending: true },
+    ].slice(-100);
+    state.replyingTo = null;
+    renderUI();
+
+    if (state.connectionStatus === "connected" && state.channel) {
+      void publish("chat:send", payload).then((ok) => {
+        if (!ok) state.outbox.push(payload);
+      });
+    } else {
+      state.outbox.push(payload);
+    }
+  }
+
+  function ensureMounted() {
+    if (state.mounted) return;
+    state.mounted = true;
+
+    const hostEl = document.createElement("div");
+    hostEl.id = "daftrave-crunchyroll-root";
+    hostEl.style.position = "fixed";
+    hostEl.style.top = "14px";
+    hostEl.style.right = "14px";
+    hostEl.style.zIndex = "2147483647";
+    hostEl.style.fontFamily = "Arial, Helvetica, sans-serif";
+    document.documentElement.appendChild(hostEl);
+
+    shadowRoot = hostEl.attachShadow({ mode: "open" });
+    shadowRoot.innerHTML = `
+      <style>
+        * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+        .pill {
+          display: inline-flex; align-items: center; gap: 8px;
+          background: #0b1018; color: #f5f8ff; border: 1px solid #263448;
+          border-radius: 999px; padding: 8px 14px; font-size: 12px; font-weight: 700;
+          cursor: pointer; box-shadow: 0 10px 30px rgba(0,0,0,.45);
+        }
+        .pill:hover { border-color: #f47521; }
+        .dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; }
+        .dot-on { background: #34d399; }
+        .dot-wait { background: #fbbf24; }
+        .dot-off { background: #fb7185; }
+        .panel {
+          width: 330px; max-width: calc(100vw - 24px);
+          height: min(640px, calc(100vh - 28px));
+          display: flex; flex-direction: column;
+          background: rgba(11, 16, 24, 0.96); color: #f5f8ff;
+          border: 1px solid #1c2838; border-radius: 14px;
+          box-shadow: 0 20px 50px rgba(0,0,0,.6); overflow: hidden;
+        }
+        .head {
+          display: flex; align-items: center; gap: 8px;
+          padding: 10px 12px; border-bottom: 1px solid #1c2838; background: #080d14;
+        }
+        .brand { font-size: 14px; font-weight: 700; }
+        .brand span { color: #299dff; }
+        .code {
+          font-size: 11px; color: #ff9a57; background: rgba(244,117,33,.14);
+          border: 1px solid rgba(244,117,33,.35); border-radius: 6px; padding: 2px 6px;
+        }
+        .head-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+        .btn-icon {
+          background: transparent; color: #9cb1ca; border: 1px solid #263448;
+          border-radius: 7px; padding: 4px 7px; font-size: 11px; cursor: pointer;
+        }
+        .btn-icon:hover { color: #fff; border-color: #299dff; }
+        .banner {
+          padding: 8px 12px; font-size: 11px; background: rgba(244,117,33,.12);
+          color: #ffd0b0; border-bottom: 1px solid #1c2838;
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        }
+        .banner a {
+          color: #fff; background: #f47521; text-decoration: none;
+          padding: 4px 8px; border-radius: 6px; font-weight: 600; white-space: nowrap;
+        }
+        .users {
+          padding: 8px 12px; border-bottom: 1px solid #1c2838;
+          display: flex; flex-wrap: wrap; gap: 6px; max-height: 92px; overflow-y: auto;
+        }
+        .user-chip {
+          display: inline-flex; align-items: center; gap: 5px;
+          background: #0a0f16; border: 1px solid #263448; border-radius: 999px;
+          padding: 3px 8px; font-size: 11px; color: #dce4ef;
+        }
+        .crown { color: #fcd34d; }
+        .host-btn {
+          background: rgba(252,211,77,.14); color: #fde68a; border: 1px solid rgba(252,211,77,.35);
+          border-radius: 999px; padding: 1px 6px; font-size: 10px; cursor: pointer;
+        }
+        .chat-list {
+          flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px;
+          display: flex; flex-direction: column; gap: 10px;
+        }
+        .empty { margin: auto; text-align: center; color: #8290a5; font-size: 12px; }
+        .msg { display: flex; flex-direction: column; max-width: 92%; }
+        .msg.own { align-self: flex-end; align-items: flex-end; }
+        .msg-meta { font-size: 10px; color: #8290a5; margin-bottom: 3px; }
+        .bubble {
+          background: #151e2a; color: #dce4ef; border-radius: 11px; padding: 7px 10px;
+          font-size: 13px; line-height: 1.35; cursor: pointer; word-break: break-word;
+        }
+        .msg.own .bubble { background: rgba(22,119,255,.24); color: #e7f2ff; }
+        .quote {
+          border-left: 2px solid #299dff; background: rgba(0,0,0,.25);
+          border-radius: 5px; padding: 3px 6px; margin-bottom: 5px; font-size: 11px; color: #a9b8cc;
+        }
+        .quote strong { display: block; color: #299dff; font-size: 10px; }
+        .reply-bar {
+          display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+          border-top: 1px solid #1c2838; background: #080d14; font-size: 11px;
+        }
+        .reply-bar-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #a9b8cc; }
+        .form {
+          display: flex; gap: 6px; padding: 8px 10px;
+          border-top: 1px solid #1c2838; background: #080d14;
+        }
+        .input {
+          flex: 1; min-width: 0; height: 34px; border-radius: 8px;
+          border: 1px solid #263448; background: #05070b; color: #fff;
+          padding: 0 10px; font-size: 13px; outline: none;
+        }
+        .input:focus { border-color: #299dff; }
+        .send {
+          height: 34px; padding: 0 12px; border-radius: 8px; border: none;
+          background: #1677ff; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer;
+        }
+        .send:hover { background: #299dff; }
+      </style>
+      <div id="mount"></div>
+    `;
+    els.mount = shadowRoot.getElementById("mount");
+    renderUI();
+  }
+
+  function renderUI() {
+    if (!els.mount) return;
+    if (!state.roomId) {
+      els.mount.innerHTML = "";
+      return;
+    }
+
+    const dotClass =
+      state.connectionStatus === "connected"
+        ? "dot-on"
+        : state.connectionStatus === "failed" || state.connectionStatus === "disconnected"
+          ? "dot-off"
+          : "dot-wait";
+
+    if (state.collapsed) {
+      els.mount.innerHTML = "";
+      const pill = document.createElement("button");
+      pill.className = "pill";
+      const dot = document.createElement("span");
+      dot.className = `dot ${dotClass}`;
+      const label = document.createElement("span");
+      label.textContent = `daftRave · ${state.roomId}`;
+      pill.append(dot, label);
+      pill.onclick = () => {
+        state.collapsed = false;
+        renderUI();
+      };
+      els.mount.appendChild(pill);
+      return;
+    }
+
+    const prevList = shadowRoot.getElementById("dr-chat-list");
+    const prevScrollBottom = prevList
+      ? prevList.scrollHeight - prevList.scrollTop - prevList.clientHeight < 60
+      : true;
+    const prevInput = shadowRoot.getElementById("dr-chat-input");
+    const prevDraft = prevInput ? prevInput.value : "";
+    const hadFocus = shadowRoot.activeElement === prevInput;
+
+    els.mount.innerHTML = "";
+    const panel = document.createElement("div");
+    panel.className = "panel";
+
+    // Header
+    const head = document.createElement("div");
+    head.className = "head";
+    const dot = document.createElement("span");
+    dot.className = `dot ${dotClass}`;
+    const brand = document.createElement("span");
+    brand.className = "brand";
+    brand.textContent = "daft";
+    const brandSpan = document.createElement("span");
+    brandSpan.textContent = "Rave";
+    brand.appendChild(brandSpan);
+
+    const code = document.createElement("span");
+    code.className = "code";
+    code.textContent = state.roomId;
+
+    const actions = document.createElement("div");
+    actions.className = "head-actions";
+
+    const copyBtn = document.createElement("button");
+    copyBtn.className = "btn-icon";
+    copyBtn.textContent = "Invitar";
+    copyBtn.onclick = () => {
+      navigator.clipboard
+        .writeText(`${state.serverUrl}/room/${state.roomId}`)
+        .then(() => {
+          copyBtn.textContent = "Copiado";
+          setTimeout(() => (copyBtn.textContent = "Invitar"), 1500);
+        })
+        .catch(() => undefined);
+    };
+
+    const syncBtn = document.createElement("button");
+    syncBtn.className = "btn-icon";
+    syncBtn.textContent = "Sync";
+    syncBtn.title = "Sincronizar con el anfitrión";
+    syncBtn.onclick = () => {
+      if (isHost()) {
+        void publish("playback:action", {
+          type: state.livePlaying ? "play" : "pause",
+          currentTime: computeAccurateTime(),
+          sentAt: Date.now(),
+        });
+      } else {
+        void publish("room:request-state", { requesterId: state.userId });
+      }
+    };
+
+    const minBtn = document.createElement("button");
+    minBtn.className = "btn-icon";
+    minBtn.textContent = "—";
+    minBtn.title = "Minimizar";
+    minBtn.onclick = () => {
+      state.collapsed = true;
+      renderUI();
+    };
+
+    const leaveBtn = document.createElement("button");
+    leaveBtn.className = "btn-icon";
+    leaveBtn.textContent = "✕";
+    leaveBtn.title = "Salir de la sala";
+    leaveBtn.onclick = () => disconnectRoom();
+
+    actions.append(copyBtn, syncBtn, minBtn, leaveBtn);
+    head.append(dot, brand, code, actions);
+    panel.appendChild(head);
+
+    if (state.notice) {
+      const noticeBar = document.createElement("div");
+      noticeBar.className = "banner";
+      noticeBar.textContent = state.notice;
+      panel.appendChild(noticeBar);
+    }
+
+    if (state.pendingEpisodeUrl) {
+      const epBar = document.createElement("div");
+      epBar.className = "banner";
+      const epText = document.createElement("span");
+      epText.textContent = "El anfitrión está en otro episodio.";
+      const epLink = document.createElement("a");
+      epLink.href = state.pendingEpisodeUrl;
+      epLink.textContent = "Ir al episodio";
+      epBar.append(epText, epLink);
+      panel.appendChild(epBar);
+    }
+
+    // Users list + transfer host
+    if (state.room && state.room.users.length > 0) {
+      const usersDiv = document.createElement("div");
+      usersDiv.className = "users";
+      const amHost = isHost();
+      for (const user of state.room.users) {
+        const chip = document.createElement("span");
+        chip.className = "user-chip";
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = user.id === state.userId ? `${user.name} (Tú)` : user.name;
+        chip.appendChild(nameSpan);
+        if (user.isHost) {
+          const crown = document.createElement("span");
+          crown.className = "crown";
+          crown.textContent = "★";
+          crown.title = "Anfitrión";
+          chip.appendChild(crown);
+        } else if (amHost && user.id !== state.userId) {
+          const promote = document.createElement("button");
+          promote.className = "host-btn";
+          promote.textContent = state.confirmHostId === user.id ? "¿Confirmar?" : "Hacer anfitrión";
+          promote.onclick = () => {
+            if (state.confirmHostId === user.id) {
+              state.confirmHostId = null;
+              void publish("host:transfer", { targetUserId: user.id });
+            } else {
+              state.confirmHostId = user.id;
+              renderUI();
+              setTimeout(() => {
+                if (state.confirmHostId === user.id) {
+                  state.confirmHostId = null;
+                  renderUI();
+                }
+              }, 4000);
+            }
+          };
+          chip.appendChild(promote);
+        }
+        usersDiv.appendChild(chip);
+      }
+      panel.appendChild(usersDiv);
+    }
+
+    // Chat messages
+    const list = document.createElement("div");
+    list.id = "dr-chat-list";
+    list.className = "chat-list";
+    const messages = state.room ? state.room.messages : [];
+    if (messages.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = state.room
+        ? "Sin mensajes aún. Toca un mensaje para responder."
+        : "Conectando con la sala…";
+      list.appendChild(empty);
+    } else {
+      for (const msg of messages) {
+        const own = msg.userId === state.userId;
+        const wrap = document.createElement("div");
+        wrap.className = `msg ${own ? "own" : ""}`;
+        const meta = document.createElement("div");
+        meta.className = "msg-meta";
+        const timeStr = new Date(msg.timestamp).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        meta.textContent = own
+          ? `${timeStr} · ${msg.pending ? "Enviando…" : "Tú"}`
+          : `${msg.userName} · ${timeStr}`;
+
+        const bubble = document.createElement("div");
+        bubble.className = "bubble";
+        bubble.title = "Toca para responder";
+        bubble.onclick = () => {
+          state.replyingTo = {
+            id: msg.id,
+            userName: own ? "Tú" : msg.userName,
+            text: msg.text.slice(0, 140),
+          };
+          renderUI();
+          const inputEl = shadowRoot.getElementById("dr-chat-input");
+          if (inputEl) inputEl.focus();
+        };
+
+        if (msg.replyTo) {
+          const quote = document.createElement("div");
+          quote.className = "quote";
+          const qAuthor = document.createElement("strong");
+          qAuthor.textContent = msg.replyTo.userName;
+          const qText = document.createElement("span");
+          qText.textContent = msg.replyTo.text;
+          quote.append(qAuthor, qText);
+          bubble.appendChild(quote);
+        }
+
+        const textNode = document.createElement("span");
+        textNode.textContent = msg.text;
+        bubble.appendChild(textNode);
+
+        wrap.append(meta, bubble);
+        list.appendChild(wrap);
+      }
+    }
+    panel.appendChild(list);
+
+    if (state.replyingTo) {
+      const replyBar = document.createElement("div");
+      replyBar.className = "reply-bar";
+      const replyText = document.createElement("span");
+      replyText.className = "reply-bar-text";
+      replyText.textContent = `Respondiendo a ${state.replyingTo.userName}: ${state.replyingTo.text}`;
+      const cancelBtn = document.createElement("button");
+      cancelBtn.className = "btn-icon";
+      cancelBtn.textContent = "✕";
+      cancelBtn.onclick = () => {
+        state.replyingTo = null;
+        renderUI();
+      };
+      replyBar.append(replyText, cancelBtn);
+      panel.appendChild(replyBar);
+    }
+
+    // Input form
+    const form = document.createElement("form");
+    form.className = "form";
+    const input = document.createElement("input");
+    input.id = "dr-chat-input";
+    input.className = "input";
+    input.maxLength = 500;
+    input.placeholder = state.replyingTo
+      ? `Responder a ${state.replyingTo.userName}…`
+      : "Escribe un mensaje…";
+    input.value = prevDraft;
+
+    const sendBtn = document.createElement("button");
+    sendBtn.type = "submit";
+    sendBtn.className = "send";
+    sendBtn.textContent = "Enviar";
+
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      if (!input.value.trim()) return;
+      sendChatMessage(input.value);
+      input.value = "";
+    };
+    form.append(input, sendBtn);
+    panel.appendChild(form);
+    els.mount.appendChild(panel);
+
+    if (prevScrollBottom) {
+      list.scrollTop = list.scrollHeight;
+    }
+    if (hadFocus) input.focus();
+  }
+
+  // Receive video events from content-video.js (via background.js) and commands from popup.js.
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!message || typeof message.type !== "string") return;
+
+    if (message.type === "DAFTRIVE_VIDEO_EVENT") {
+      if (typeof message.currentTime === "number") state.liveTime = message.currentTime;
+      if (typeof message.isPlaying === "boolean") state.livePlaying = message.isPlaying;
+
+      if (message.action === "autoplay-blocked") {
+        state.notice = "Haz clic en el reproductor de Crunchyroll para iniciar el video.";
+        renderUI();
+        return;
+      }
+
+      if (
+        state.room &&
+        (message.action === "play" || message.action === "pause" || message.action === "seek")
+      ) {
+        void publish("playback:action", {
+          type: message.action,
+          currentTime: message.currentTime || 0,
+          sentAt: Date.now(),
+        });
+      }
+      return;
+    }
+
+    if (message.type === "DAFTRIVE_POPUP_STATUS") {
+      sendResponse({
+        roomId: state.roomId,
+        connectionStatus: state.connectionStatus,
+        isHost: isHost(),
+        collapsed: state.collapsed,
+      });
+      return;
+    }
+
+    if (message.type === "DAFTRIVE_POPUP_CONNECT") {
+      void connectRoom(message).then(() => sendResponse({ ok: true }));
+      return true;
+    }
+
+    if (message.type === "DAFTRIVE_POPUP_TOGGLE") {
+      if (state.roomId) {
+        state.collapsed = !state.collapsed;
+        renderUI();
+      }
+      sendResponse({ ok: true });
+      return;
+    }
+
+    if (message.type === "DAFTRIVE_POPUP_LEAVE") {
+      disconnectRoom();
+      sendResponse({ ok: true });
+      return;
+    }
+  });
+
+  // Auto-join when opened via daftRave "Abrir episodio en Crunchyroll" (#daftrave=ROOMCODE).
+  async function checkHashAutoJoin() {
+    const match = /daftrave=([A-Fa-f0-9]{8})/.exec(window.location.hash);
+    if (!match) return;
+    const roomId = match[1].toUpperCase();
+    const stored = await chrome.storage.local.get(["displayName", "serverUrl", "activeSession"]);
+    const existingHost =
+      stored.activeSession && stored.activeSession.roomId === roomId ? stored.activeSession : null;
+    await connectRoom({
+      roomId,
+      displayName: stored.displayName || "Invitado",
+      serverUrl: stored.serverUrl || DEFAULT_SERVER_URL,
+      hostId: existingHost ? existingHost.userId : null,
+      hostCredential: existingHost ? existingHost.hostCredential : null,
+    });
+  }
+
+  void checkHashAutoJoin();
+})();
