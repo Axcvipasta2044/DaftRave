@@ -54,6 +54,7 @@ export default function RoomPage() {
     addVideo,
     selectVideo,
     removeVideo,
+    transferHost,
     playNextVideo,
     moveVideo,
     sendMessage,
@@ -201,8 +202,8 @@ export default function RoomPage() {
         onReconnect={reconnect}
         onLeave={leave}
       />
-      <div className="mx-auto max-w-[1600px] p-3 sm:p-5 lg:grid lg:h-[calc(100vh-72px)] lg:grid-cols-[minmax(0,1fr)_350px] lg:gap-4 lg:p-5">
-        <section className="min-w-0 space-y-4 lg:overflow-y-auto lg:pr-1">
+      <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-3 p-3 sm:gap-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+        <div className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-1">
           <div className="flex items-center justify-between px-1 sm:hidden">
             <div className="min-w-0">
               <h1 className="truncate text-sm font-semibold">{room.name}</h1>
@@ -245,6 +246,18 @@ export default function RoomPage() {
             onRequestSync={!isHost ? requestSync : undefined}
             liveTimeRef={liveTimeRef}
           />
+        </div>
+
+        <div className="min-w-0 lg:sticky lg:top-5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[calc(100vh-112px)]">
+          <ChatPanel
+            messages={room.messages}
+            currentUserId={userId}
+            connectionStatus={connectionStatus}
+            onSend={sendMessage}
+          />
+        </div>
+
+        <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2">
           <Playlist
             videos={room.playlist}
             currentVideoId={room.videoId}
@@ -254,14 +267,11 @@ export default function RoomPage() {
             onMove={moveVideo}
             onRemove={removeVideo}
           />
-          <UserList users={room.users} />
-        </section>
-        <div className="mt-4 lg:mt-0 lg:min-h-0">
-          <ChatPanel
-            messages={room.messages}
+          <UserList
+            users={room.users}
             currentUserId={userId}
-            connectionStatus={connectionStatus}
-            onSend={sendMessage}
+            isHost={isHost}
+            onTransferHost={transferHost}
           />
         </div>
       </div>

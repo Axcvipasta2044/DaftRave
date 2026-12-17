@@ -16,9 +16,10 @@ import {
   createRealtimeClient,
   takeCachedRoom,
 } from "@/lib/realtime/client";
-import { isHostClientId, isValidRoomId } from "@/lib/room-validation";
+import { isGuestClientId, isHostClientId, isValidRoomId } from "@/lib/room-validation";
 import type {
   ChatMessage,
+  ChatReply,
   ConnectionStatus,
   PlaybackSync,
   RoomSnapshot,
@@ -32,10 +33,35 @@ interface QueuedChatPayload {
   userName: string;
   text: string;
   timestamp: number;
+  replyTo?: ChatReply;
 }
 
 function isVideoId(value: unknown): value is string {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{11}$/.test(value);
+}
+
+function isValidClientId(value: string): boolean {
+  return isHostClientId(value) || isGuestClientId(value);
+}
+
+function sanitizeReply(value: unknown): ChatReply | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const candidate = value as Record<string, unknown>;
+  if (
+    typeof candidate.id !== "string" ||
+    !candidate.id.trim() ||
+    typeof candidate.userName !== "string" ||
+    !candidate.userName.trim() ||
+    typeof candidate.text !== "string" ||
+    !candidate.text.trim()
+  ) {
+    return undefined;
+  }
+  return {
+    id: candidate.id.slice(0, 64),
+    userName: candidate.userName.trim().slice(0, 24),
+    text: candidate.text.trim().slice(0, 140),
+  };
 }
 
 function presenceUser(member: PresenceMessage, hostId: string | null): RoomUser {
@@ -84,7 +110,10 @@ function sanitizeMessages(messages: ChatMessage[]): ChatMessage[] {
         typeof message.text === "string" &&
         typeof message.timestamp === "number",
     )
-    .map(({ pending: _pending, ...message }) => message)
+    .map(({ pending: _pending, replyTo, ...message }) => {
+      const cleanReply = sanitizeReply(replyTo);
+      return cleanReply ? { ...message, replyTo: cleanReply } : message;
+    })
     .slice(-100);
 }
 
@@ -204,7 +233,6 @@ export function useRoom(
       return;
     }
 
-    // Wait for hydration (undefined) or guest name prompt (null) before opening a connection.
     if (displayName === undefined || displayName === null) {
       return;
     }
@@ -353,7 +381,7 @@ export function useRoom(
         const senderId = message.clientId ?? "";
         if (
           data.targetId !== sessionUserId ||
-          !isHostClientId(senderId) ||
+          !isValidClientId(senderId) ||
           !isValidSnapshot(data.snapshot, roomId, senderId)
         ) {
           return;
@@ -375,7 +403,39 @@ export function useRoom(
 
       if (!current) return;
 
-      if (message.name === "playback:action") {
+      if (message.name === "host:transfer") {
+        const targetUserId = typeof data.targetUserId === "string" ? data.targetUserId : "";
+        if (
+          message.clientId !== current.hostId ||
+          !isValidClientId(targetUserId) ||
+          targetUserId === current.hostId
+        ) {
+          return;
+        }
+        const targetUser =
+          presenceUsersRef.current.get(targetUserId) ??
+          current.users.find((user) => user.id === targetUserId);
+        if (!targetUser) return;
+
+        const nextUsers = current.users.map((user) => ({
+          ...user,
+          isHost: user.id === targetUserId,
+        }));
+        for (const [id, member] of presenceUsersRef.current.entries()) {
+          presenceUsersRef.current.set(id, { ...member, isHost: id === targetUserId });
+        }
+
+        updateRoom({
+          ...current,
+          hostId: targetUserId,
+          users: nextUsers,
+        });
+        setNotice(
+          targetUserId === sessionUserId
+            ? "Ahora eres el anfitrión de la sala."
+            : `${targetUser.name} ahora es el anfitrión.`,
+        );
+      } else if (message.name === "playback:action") {
         if (!["play", "pause", "seek"].includes(String(data.type))) return;
         if (
           typeof data.currentTime !== "number" ||
@@ -463,12 +523,14 @@ export function useRoom(
         if (!sender) return;
 
         const messageId = typeof data.id === "string" && data.id ? data.id : crypto.randomUUID();
+        const replyTo = sanitizeReply(data.replyTo);
         const confirmedMessage: ChatMessage = {
           id: messageId,
           userId: sender.id,
           userName: sender.name,
           text: data.text.trim(),
           timestamp: typeof data.timestamp === "number" ? data.timestamp : Date.now(),
+          ...(replyTo ? { replyTo } : {}),
           pending: false,
         };
 
@@ -609,7 +671,6 @@ export function useRoom(
           }
         });
 
-        // Register listeners without letting a transient initial attach error kill the session.
         void channel.subscribe(handleMessage).catch(() => undefined);
         void channel.presence
           .subscribe((member) => {
@@ -634,7 +695,7 @@ export function useRoom(
 
         applyConnectionState(client.connection.state, client.connection.errorReason);
 
-        if (cached?.hostCredential && cached.snapshot.hostId === sessionUserId) {
+        if (cached && cached.snapshot.hostId === sessionUserId) {
           updatePresenceUsers();
         } else {
           waitingForSnapshotRef.current = () => {
@@ -720,6 +781,19 @@ export function useRoom(
     [publish],
   );
 
+  const transferHost = useCallback(
+    (targetUserId: string) => {
+      const current = roomRef.current;
+      if (!current || current.hostId !== userIdRef.current) {
+        setNotice("Solo el anfitrión actual puede transferir el rol.");
+        return;
+      }
+      if (targetUserId === userIdRef.current || !isValidClientId(targetUserId)) return;
+      void publish("host:transfer", { targetUserId });
+    },
+    [publish],
+  );
+
   const playNextVideo = useCallback(() => {
     const current = roomRef.current;
     if (!current || current.hostId !== userIdRef.current) return;
@@ -736,16 +810,18 @@ export function useRoom(
   );
 
   const sendMessage = useCallback(
-    (text: string) => {
+    (text: string, replyTo?: ChatReply) => {
       const trimmed = text.trim();
       if (!trimmed || trimmed.length > 500) return;
 
+      const cleanReply = sanitizeReply(replyTo);
       const current = roomRef.current;
       const payload: QueuedChatPayload = {
         id: crypto.randomUUID(),
         userName: displayNameRef.current,
         text: trimmed,
         timestamp: Date.now(),
+        ...(cleanReply ? { replyTo: cleanReply } : {}),
       };
 
       if (current && userIdRef.current) {
@@ -755,6 +831,7 @@ export function useRoom(
           userName: payload.userName,
           text: payload.text,
           timestamp: payload.timestamp,
+          ...(cleanReply ? { replyTo: cleanReply } : {}),
           pending: true,
         };
         updateRoom({
@@ -815,6 +892,7 @@ export function useRoom(
     addVideo,
     selectVideo,
     removeVideo,
+    transferHost,
     playNextVideo,
     moveVideo,
     sendMessage,

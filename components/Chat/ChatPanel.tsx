@@ -1,14 +1,14 @@
 "use client";
 
-import { MessageCircle, Send } from "lucide-react";
+import { MessageCircle, Reply, Send, X } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import type { ChatMessage, ConnectionStatus } from "@/types";
+import type { ChatMessage, ChatReply, ConnectionStatus } from "@/types";
 
 interface ChatPanelProps {
   messages: ChatMessage[];
   currentUserId: string;
   connectionStatus: ConnectionStatus;
-  onSend: (text: string) => void;
+  onSend: (text: string, replyTo?: ChatReply) => void;
 }
 
 export function ChatPanel({
@@ -18,23 +18,87 @@ export function ChatPanel({
   onSend,
 }: ChatPanelProps) {
   const [text, setText] = useState("");
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const [replyingTo, setReplyingTo] = useState<ChatReply | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const messageRefs = useRef(new Map<string, HTMLDivElement>());
+  const isNearBottomRef = useRef(true);
+  const prevCountRef = useRef(messages.length);
+
+  function handleScroll() {
+    const list = listRef.current;
+    if (!list) return;
+    const distanceFromBottom = list.scrollHeight - list.scrollTop - list.clientHeight;
+    const nearBottom = distanceFromBottom < 80;
+    isNearBottomRef.current = nearBottom;
+    if (nearBottom) setShowScrollBottom(false);
+  }
+
+  function scrollChatToBottom(smooth = true) {
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollTo({
+      top: list.scrollHeight,
+      behavior: smooth ? "smooth" : "auto",
+    });
+    isNearBottomRef.current = true;
+    setShowScrollBottom(false);
+  }
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+    const prevCount = prevCountRef.current;
+    prevCountRef.current = messages.length;
+    if (messages.length === 0) return;
+
+    const latest = messages[messages.length - 1];
+    const isNewMessage = messages.length > prevCount;
+    const isOwnLatest = latest?.userId === currentUserId;
+
+    // Scroll ONLY the internal chat list (never window/page on Android).
+    if (isNearBottomRef.current || (isNewMessage && isOwnLatest)) {
+      scrollChatToBottom(prevCount > 0);
+    } else if (isNewMessage) {
+      setShowScrollBottom(true);
+    }
+  }, [messages, currentUserId]);
+
+  function selectReply(message: ChatMessage) {
+    setReplyingTo({
+      id: message.id,
+      userName: message.userId === currentUserId ? "Tú" : message.userName,
+      text: message.text.slice(0, 140),
+    });
+    inputRef.current?.focus({ preventScroll: true });
+  }
+
+  function jumpToMessage(messageId: string) {
+    const list = listRef.current;
+    const target = messageRefs.current.get(messageId);
+    if (!list || !target) return;
+
+    const targetTop = target.offsetTop - list.clientHeight / 2 + target.clientHeight / 2;
+    list.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+    setHighlightedId(messageId);
+    window.setTimeout(() => {
+      setHighlightedId((current) => (current === messageId ? null : current));
+    }, 1500);
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const message = text.trim();
     if (!message) return;
-    onSend(message);
+    onSend(message, replyingTo ?? undefined);
     setText("");
+    setReplyingTo(null);
   }
 
   return (
-    <aside className="panel flex min-h-[360px] flex-col overflow-hidden lg:h-full lg:min-h-0">
-      <div className="flex h-[54px] shrink-0 items-center gap-2 border-b border-[#1c2838] px-4">
+    <aside className="panel relative flex h-[340px] flex-col overflow-hidden sm:h-[400px] lg:h-full lg:min-h-0">
+      <div className="flex h-[50px] shrink-0 items-center gap-2 border-b border-[#1c2838] px-4 sm:h-[54px]">
         <MessageCircle size={16} className="text-blue-bright" />
         <h2 className="text-sm font-semibold">Chat</h2>
         <span className="ml-auto rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-muted">
@@ -42,26 +106,41 @@ export function ChatPanel({
         </span>
       </div>
       {connectionStatus !== "connected" && (
-        <div className="border-b border-[#1c2838] bg-[#090e16] px-4 py-2 text-[11px] text-amber-200/90">
+        <div className="shrink-0 border-b border-[#1c2838] bg-[#090e16] px-4 py-1.5 text-[11px] text-amber-200/90">
           {connectionStatus === "connecting"
             ? "Conectando al chat… puedes escribir y se enviará al conectar."
             : "Conexión inestable… tus mensajes quedarán en cola y se enviarán al volver."}
         </div>
       )}
-      <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+      <div
+        ref={listRef}
+        onScroll={handleScroll}
+        className="scrollbar-thin relative min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3 sm:p-4"
+      >
         {messages.length === 0 ? (
-          <div className="grid h-full min-h-[190px] place-items-center text-center text-xs text-muted">
+          <div className="grid h-full min-h-[160px] place-items-center text-center text-xs text-muted">
             <p>
               Aún no hay mensajes.
               <br />
-              ¡Rompe el hielo!
+              ¡Rompe el hielo! Toca un mensaje para responder.
             </p>
           </div>
         ) : (
           messages.map((message) => {
             const own = message.userId === currentUserId;
+            const isSelected = replyingTo?.id === message.id;
+            const isHighlighted = highlightedId === message.id;
             return (
-              <div key={message.id} className={`flex flex-col ${own ? "items-end" : "items-start"}`}>
+              <div
+                key={message.id}
+                ref={(node) => {
+                  if (node) messageRefs.current.set(message.id, node);
+                  else messageRefs.current.delete(message.id);
+                }}
+                className={`group flex flex-col rounded-lg px-1 py-0.5 transition-colors ${
+                  own ? "items-end" : "items-start"
+                } ${isHighlighted ? "bg-blue/15" : ""}`}
+              >
                 <div className="mb-1 flex items-center gap-2 text-[10px] text-muted">
                   {!own && <span className="font-medium text-[#cbd6e5]">{message.userName}</span>}
                   <time>
@@ -76,27 +155,101 @@ export function ChatPanel({
                     </span>
                   )}
                 </div>
-                <p
-                  className={`max-w-[92%] break-words rounded-xl px-3 py-2 text-sm leading-5 ${
-                    own
-                      ? `rounded-tr-sm bg-blue/20 text-[#e7f2ff] ${message.pending ? "opacity-75" : ""}`
-                      : "rounded-tl-sm bg-[#151e2a] text-[#dce4ef]"
+                <div
+                  className={`flex max-w-[94%] items-center gap-1.5 ${
+                    own ? "flex-row-reverse" : "flex-row"
                   }`}
                 >
-                  {message.text}
-                </p>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => selectReply(message)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        selectReply(message);
+                      }
+                    }}
+                    title="Toca para responder"
+                    className={`min-w-0 cursor-pointer break-words rounded-xl px-3 py-2 text-left text-sm leading-5 transition ${
+                      own
+                        ? `rounded-tr-sm bg-blue/20 text-[#e7f2ff] hover:bg-blue/25 ${
+                            message.pending ? "opacity-75" : ""
+                          }`
+                        : "rounded-tl-sm bg-[#151e2a] text-[#dce4ef] hover:bg-[#1b2636]"
+                    } ${isSelected ? "ring-1 ring-blue-bright" : ""}`}
+                  >
+                    {message.replyTo && (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          jumpToMessage(message.replyTo!.id);
+                        }}
+                        className="mb-1.5 block w-full rounded-md border-l-2 border-blue-bright bg-black/25 px-2 py-1 text-left transition hover:bg-black/35"
+                      >
+                        <span className="block truncate text-[10px] font-semibold text-blue-bright">
+                          {message.replyTo.userName}
+                        </span>
+                        <span className="block truncate text-[11px] text-[#a9b8cc]">
+                          {message.replyTo.text}
+                        </span>
+                      </button>
+                    )}
+                    <p className="whitespace-pre-wrap break-words">{message.text}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => selectReply(message)}
+                    aria-label={`Responder a ${own ? "tu mensaje" : message.userName}`}
+                    className="shrink-0 rounded-md p-1.5 text-muted opacity-70 transition hover:bg-white/5 hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
+                  >
+                    <Reply size={13} />
+                  </button>
+                </div>
               </div>
             );
           })
         )}
-        <div ref={bottomRef} />
       </div>
-      <form onSubmit={submit} className="flex gap-2 border-t border-[#1c2838] p-3">
+
+      {showScrollBottom && (
+        <button
+          type="button"
+          onClick={() => scrollChatToBottom(true)}
+          className="absolute bottom-[68px] left-1/2 z-10 -translate-x-1/2 rounded-full border border-blue/40 bg-[#0d1726]/95 px-3 py-1 text-[11px] font-medium text-blue-bright shadow-lg backdrop-blur transition hover:bg-blue/20"
+        >
+          ↓ Ver mensajes nuevos
+        </button>
+      )}
+
+      {replyingTo && (
+        <div className="flex shrink-0 items-center gap-2 border-t border-[#1c2838] bg-[#080d14] px-3 py-2 text-xs">
+          <Reply size={13} className="shrink-0 text-blue-bright" />
+          <div className="min-w-0 flex-1 border-l-2 border-blue-bright pl-2">
+            <p className="truncate text-[11px] font-medium text-blue-bright">
+              Respondiendo a {replyingTo.userName}
+            </p>
+            <p className="truncate text-[11px] text-muted">{replyingTo.text}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReplyingTo(null)}
+            aria-label="Cancelar respuesta"
+            className="shrink-0 rounded p-1 text-muted transition hover:bg-white/5 hover:text-white"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      <form onSubmit={submit} className="flex shrink-0 gap-2 border-t border-[#1c2838] p-2.5 sm:p-3">
         <input
+          ref={inputRef}
           value={text}
           onChange={(event) => setText(event.target.value)}
           maxLength={500}
-          placeholder="Escribe un mensaje…"
+          placeholder={replyingTo ? `Responder a ${replyingTo.userName}…` : "Escribe un mensaje…"}
           aria-label="Mensaje"
           className="h-10 min-w-0 flex-1 rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base text-white outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
         />

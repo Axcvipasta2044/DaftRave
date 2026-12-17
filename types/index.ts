@@ -11,12 +11,19 @@ export interface RoomUser {
   isHost: boolean;
 }
 
+export interface ChatReply {
+  id: string;
+  userName: string;
+  text: string;
+}
+
 export interface ChatMessage {
   id: string;
   userId: string;
   userName: string;
   text: string;
   timestamp: number;
+  replyTo?: ChatReply;
   pending?: boolean;
 }
 
