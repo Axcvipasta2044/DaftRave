@@ -112,7 +112,7 @@ export default function HomePage() {
   const isCrunchyroll = platform === "crunchyroll";
 
   return (
-    <main className="relative min-h-screen w-full overflow-x-hidden bg-ink px-4 text-white sm:px-6">
+    <main className="relative min-h-screen w-full overflow-x-clip bg-ink px-4 text-white sm:px-6">
       <header className="mx-auto flex h-[72px] w-full max-w-6xl items-center gap-3 sm:h-[82px]">
         <Link href="/" className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-blue/30 bg-blue/10 text-blue-bright">

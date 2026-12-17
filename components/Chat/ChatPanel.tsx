@@ -1,8 +1,27 @@
 "use client";
 
-import { ChevronDown, MessageCircle, Reply, Send, X } from "lucide-react";
+import { ChevronDown, MessageCircle, Reply, Send, Smile, X } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import type { ChatMessage, ChatReply, ConnectionStatus } from "@/types";
+
+const EMOJI_GROUPS: Array<{ label: string; emojis: string[] }> = [
+  {
+    label: "Reacciones",
+    emojis: [
+      "😂", "🤣", "😭", "😍", "🥰", "😎", "🤩", "😮",
+      "😱", "🤯", "🥺", "😤", "😈", "🤡", "🫠", "🫡",
+      "💀", "👀", "😴", "🥳", "🤔", "😬", "😅", "😇",
+    ],
+  },
+  {
+    label: "Gestos y fiesta",
+    emojis: [
+      "🔥", "❤️", "🧡", "💙", "💜", "💔", "💯", "✨",
+      "🎉", "👏", "🙌", "👍", "👎", "🫶", "🤝", "✌️",
+      "🍿", "🎬", "🎵", "👑", "⭐", "⚡", "🚀", "💪",
+    ],
+  },
+];
 
 interface ChatPanelProps {
   messages: ChatMessage[];
@@ -23,11 +42,13 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const [text, setText] = useState("");
   const [replyingTo, setReplyingTo] = useState<ChatReply | null>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const emojiContainerRef = useRef<HTMLDivElement>(null);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messageRefs = useRef(new Map<string, HTMLDivElement>());
   const isNearBottomRef = useRef(true);
@@ -70,12 +91,32 @@ export function ChatPanel({
     }
   }, [messages, currentUserId]);
 
-  // Keep latest messages visible immediately when Android keyboard opens/resizes the chat box.
   useEffect(() => {
     if (!compact) return;
     const raf = window.requestAnimationFrame(() => scrollChatToBottom(false));
     return () => window.cancelAnimationFrame(raf);
   }, [compact]);
+
+  useEffect(() => {
+    if (!emojiOpen) return;
+    function onDocPointerDown(event: MouseEvent) {
+      if (
+        emojiContainerRef.current &&
+        !emojiContainerRef.current.contains(event.target as Node)
+      ) {
+        setEmojiOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setEmojiOpen(false);
+    }
+    document.addEventListener("mousedown", onDocPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [emojiOpen]);
 
   useEffect(() => {
     return () => {
@@ -106,8 +147,23 @@ export function ChatPanel({
       clearTimeout(blurTimerRef.current);
       blurTimerRef.current = null;
     }
+    setEmojiOpen(false);
     inputRef.current?.blur();
     onInputFocusChange?.(false);
+  }
+
+  function insertEmoji(emoji: string) {
+    const input = inputRef.current;
+    const start = input?.selectionStart ?? text.length;
+    const end = input?.selectionEnd ?? text.length;
+    const next = (text.slice(0, start) + emoji + text.slice(end)).slice(0, 500);
+    setText(next);
+    window.requestAnimationFrame(() => {
+      if (!input) return;
+      const cursor = Math.min(next.length, start + emoji.length);
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(cursor, cursor);
+    });
   }
 
   function selectReply(message: ChatMessage) {
@@ -139,6 +195,7 @@ export function ChatPanel({
     onSend(message, replyingTo ?? undefined);
     setText("");
     setReplyingTo(null);
+    setEmojiOpen(false);
   }
 
   return (
@@ -160,7 +217,7 @@ export function ChatPanel({
         {compact && (
           <button
             type="button"
-            onPointerDown={(event) => event.preventDefault()}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={dismissKeyboard}
             className="ml-auto inline-flex items-center gap-1 rounded-md border border-[#263448] px-2 py-1 text-[11px] font-medium text-[#cbd6e5] transition hover:border-blue/70 hover:text-white lg:hidden"
           >
@@ -178,8 +235,10 @@ export function ChatPanel({
       <div
         ref={listRef}
         onScroll={handleScroll}
-        className={`scrollbar-thin relative min-h-0 flex-1 overflow-y-auto overscroll-contain ${
-          compact ? "space-y-2 p-2.5 lg:space-y-3 lg:p-4" : "space-y-3 p-3 sm:p-4"
+        className={`scrollbar-thin relative min-h-0 flex-1 touch-pan-y overflow-y-auto ${
+          compact
+            ? "overscroll-contain space-y-2 p-2.5 lg:space-y-3 lg:p-4"
+            : "space-y-3 p-3 sm:p-4"
         }`}
       >
         {messages.length === 0 ? (
@@ -228,9 +287,6 @@ export function ChatPanel({
                   <div
                     role="button"
                     tabIndex={0}
-                    onPointerDown={(event) => {
-                      if (compact) event.preventDefault();
-                    }}
                     onClick={() => selectReply(message)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
@@ -268,9 +324,6 @@ export function ChatPanel({
                   </div>
                   <button
                     type="button"
-                    onPointerDown={(event) => {
-                      if (compact) event.preventDefault();
-                    }}
                     onClick={() => selectReply(message)}
                     aria-label={`Responder a ${own ? "tu mensaje" : message.userName}`}
                     className="shrink-0 rounded-md p-1.5 text-muted opacity-70 transition hover:bg-white/5 hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
@@ -287,7 +340,7 @@ export function ChatPanel({
       {showScrollBottom && (
         <button
           type="button"
-          onPointerDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => event.preventDefault()}
           onClick={() => scrollChatToBottom(true)}
           className="absolute bottom-[64px] left-1/2 z-10 -translate-x-1/2 rounded-full border border-blue/40 bg-[#0d1726]/95 px-3 py-1 text-[11px] font-medium text-blue-bright shadow-lg backdrop-blur transition hover:bg-blue/20"
         >
@@ -306,7 +359,7 @@ export function ChatPanel({
           </div>
           <button
             type="button"
-            onPointerDown={(event) => event.preventDefault()}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => setReplyingTo(null)}
             aria-label="Cancelar respuesta"
             className="shrink-0 rounded p-1 text-muted transition hover:bg-white/5 hover:text-white"
@@ -316,28 +369,74 @@ export function ChatPanel({
         </div>
       )}
 
-      <form onSubmit={submit} className="flex shrink-0 gap-2 border-t border-[#1c2838] p-2 sm:p-3">
-        <input
-          ref={inputRef}
-          value={text}
-          onFocus={handleInputFocus}
-          onBlur={handleInputBlur}
-          onChange={(event) => setText(event.target.value)}
-          maxLength={500}
-          placeholder={replyingTo ? `Responder a ${replyingTo.userName}…` : "Escribe un mensaje…"}
-          aria-label="Mensaje"
-          className="h-10 min-w-0 flex-1 rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base text-white outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
-        />
-        <button
-          type="submit"
-          onPointerDown={(event) => event.preventDefault()}
-          disabled={!text.trim()}
-          aria-label="Enviar mensaje"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-blue text-white transition hover:bg-blue-bright disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Send size={16} />
-        </button>
-      </form>
+      <div ref={emojiContainerRef} className="relative shrink-0 border-t border-[#1c2838]">
+        {emojiOpen && (
+          <div
+            role="dialog"
+            aria-label="Selector de emojis"
+            className="scrollbar-thin absolute bottom-full left-2 right-2 z-20 mb-2 max-h-56 overflow-y-auto rounded-xl border border-[#263448] bg-[#0a1019] p-2.5 shadow-2xl"
+          >
+            {EMOJI_GROUPS.map((group) => (
+              <div key={group.label} className="mb-2 last:mb-0">
+                <p className="mb-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                  {group.label}
+                </p>
+                <div className="grid grid-cols-8 gap-0.5">
+                  {group.emojis.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => insertEmoji(emoji)}
+                      aria-label={`Insertar ${emoji}`}
+                      className="grid h-8 place-items-center rounded-md text-lg transition hover:bg-white/10 active:scale-95"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <form onSubmit={submit} className="flex gap-1.5 p-2 sm:gap-2 sm:p-3">
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setEmojiOpen((open) => !open)}
+            aria-label="Insertar emoji"
+            aria-expanded={emojiOpen}
+            className={`grid h-10 w-9 shrink-0 place-items-center rounded-lg border transition sm:w-10 ${
+              emojiOpen
+                ? "border-blue/70 bg-blue/15 text-blue-bright"
+                : "border-[#263448] bg-[#080d14] text-muted hover:border-blue/50 hover:text-white"
+            }`}
+          >
+            <Smile size={18} />
+          </button>
+          <input
+            ref={inputRef}
+            value={text}
+            onFocus={handleInputFocus}
+            onBlur={handleInputBlur}
+            onChange={(event) => setText(event.target.value)}
+            maxLength={500}
+            placeholder={replyingTo ? `Responder a ${replyingTo.userName}…` : "Escribe un mensaje…"}
+            aria-label="Mensaje"
+            className="h-10 min-w-0 flex-1 rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base text-white outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
+          />
+          <button
+            type="submit"
+            onMouseDown={(event) => event.preventDefault()}
+            disabled={!text.trim()}
+            aria-label="Enviar mensaje"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-blue text-white transition hover:bg-blue-bright disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Send size={16} />
+          </button>
+        </form>
+      </div>
     </aside>
   );
 }

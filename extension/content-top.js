@@ -19,6 +19,7 @@
     livePlaying: false,
     lastSyncAt: Date.now(),
     replyingTo: null,
+    emojiOpen: false,
     confirmHostId: null,
     collapsed: false,
     mounted: false,
@@ -634,6 +635,21 @@
           display: flex; gap: 6px; padding: 8px 10px;
           border-top: 1px solid #1c2838; background: #080d14;
         }
+        .emoji-grid {
+          display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px;
+          padding: 8px; border-top: 1px solid #1c2838; background: #090e16;
+          max-height: 150px; overflow-y: auto;
+        }
+        .emoji-btn {
+          background: transparent; border: none; border-radius: 6px;
+          height: 30px; font-size: 16px; cursor: pointer;
+        }
+        .emoji-btn:hover { background: rgba(255,255,255,.1); }
+        .emoji-toggle {
+          height: 34px; width: 34px; border-radius: 8px; border: 1px solid #263448;
+          background: #05070b; color: #cbd6e5; font-size: 15px; cursor: pointer;
+        }
+        .emoji-toggle:hover { border-color: #299dff; }
         .input {
           flex: 1; min-width: 0; height: 34px; border-radius: 8px;
           border: 1px solid #263448; background: #05070b; color: #fff;
@@ -903,9 +919,45 @@
       panel.appendChild(replyBar);
     }
 
+    if (state.emojiOpen) {
+      const emojis = [
+        "😂","🤣","😭","😍","😎","🤩","😮","😱",
+        "🤯","🥺","😈","💀","👀","🥳","🔥","❤️",
+        "💯","✨","🎉","👏","👍","🫶","🍿","👑",
+      ];
+      const grid = document.createElement("div");
+      grid.className = "emoji-grid";
+      for (const emoji of emojis) {
+        const eb = document.createElement("button");
+        eb.type = "button";
+        eb.className = "emoji-btn";
+        eb.textContent = emoji;
+        eb.onclick = () => {
+          const inputEl = shadowRoot.getElementById("dr-chat-input");
+          if (inputEl) {
+            inputEl.value = (inputEl.value + emoji).slice(0, 500);
+            inputEl.focus();
+          }
+        };
+        grid.appendChild(eb);
+      }
+      panel.appendChild(grid);
+    }
+
     // Input form
     const form = document.createElement("form");
     form.className = "form";
+
+    const emojiBtn = document.createElement("button");
+    emojiBtn.type = "button";
+    emojiBtn.className = "emoji-toggle";
+    emojiBtn.textContent = "😀";
+    emojiBtn.title = "Insertar emoji";
+    emojiBtn.onclick = () => {
+      state.emojiOpen = !state.emojiOpen;
+      renderUI();
+    };
+
     const input = document.createElement("input");
     input.id = "dr-chat-input";
     input.className = "input";
@@ -923,10 +975,11 @@
     form.onsubmit = (event) => {
       event.preventDefault();
       if (!input.value.trim()) return;
+      state.emojiOpen = false;
       sendChatMessage(input.value);
       input.value = "";
     };
-    form.append(input, sendBtn);
+    form.append(emojiBtn, input, sendBtn);
     panel.appendChild(form);
     els.mount.appendChild(panel);
 
