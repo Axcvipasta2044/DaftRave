@@ -10,6 +10,7 @@ import { CrunchyrollPanel } from "@/components/Player/CrunchyrollPanel";
 import { YouTubePlayer } from "@/components/Player/YouTubePlayer";
 import { RoomHeader } from "@/components/RoomHeader";
 import { UserList } from "@/components/UserList/UserList";
+import { useMobileKeyboard } from "@/hooks/useMobileKeyboard";
 import { useRoom } from "@/hooks/useRoom";
 import { takeCachedRoom } from "@/lib/realtime/client";
 import { isValidRoomId } from "@/lib/room-validation";
@@ -24,7 +25,20 @@ export default function RoomPage() {
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState("");
   const [nameError, setNameError] = useState("");
+  const [chatFocused, setChatFocused] = useState(false);
   const liveTimeRef = useRef<(() => number | null) | null>(null);
+
+  const handleKeyboardDismissed = useCallback(() => {
+    setChatFocused(false);
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, []);
+
+  const { keyboardOpen, viewportHeight, viewportOffsetTop } = useMobileKeyboard(
+    chatFocused,
+    handleKeyboardDismissed,
+  );
 
   useEffect(() => {
     const cached = validRoomId ? takeCachedRoom(roomId) : undefined;
@@ -195,6 +209,10 @@ export default function RoomPage() {
   const isHost = room.hostId === userId;
   const isCrunchyroll = room.platform === "crunchyroll";
   const bannerMessage = fatalError || notice;
+  const keyboardSplitStyle =
+    keyboardOpen && viewportHeight > 0
+      ? { top: `${viewportOffsetTop}px`, height: `${viewportHeight}px` }
+      : undefined;
 
   return (
     <main className="min-h-screen w-full overflow-x-hidden bg-ink text-white">
@@ -206,77 +224,102 @@ export default function RoomPage() {
         onLeave={leave}
       />
       <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-3 p-3 sm:gap-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
-        <div className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-1">
-          <div className="flex items-center justify-between px-1 sm:hidden">
-            <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold">{room.name}</h1>
-              <p className="mt-0.5 text-xs text-muted">Sala {room.roomId}</p>
-            </div>
-            <span className="shrink-0 text-xs text-muted">{room.users.length} conectados</span>
-          </div>
-          {bannerMessage && (
-            <div
-              role="alert"
-              className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${
-                fatalError
-                  ? "border-rose-400/25 bg-rose-400/10 text-rose-200"
-                  : "border-amber-400/25 bg-amber-400/10 text-amber-100"
-              }`}
-            >
-              <span>{bannerMessage}</span>
-              {connectionStatus !== "connected" && (
-                <button
-                  type="button"
-                  onClick={reconnect}
-                  className="shrink-0 rounded border border-current/30 px-2 py-1 text-[11px] font-medium hover:bg-white/5"
-                >
-                  Reintentar
-                </button>
-              )}
-            </div>
-          )}
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-xs font-medium text-[#cbd6e5]">
-              {isCrunchyroll ? "Sincronización Crunchyroll" : "Ahora en reproducción"}
-            </h2>
-            {!isCrunchyroll && (
-              <a href="#playlist" className="text-xs text-blue-bright hover:text-white">
-                Ver videos siguientes ({room.playlist.length})
-              </a>
+        <div
+          style={keyboardSplitStyle}
+          className={
+            keyboardOpen
+              ? "fixed inset-x-0 z-40 flex flex-col gap-2 bg-ink p-2 lg:static lg:contents"
+              : "flex flex-col gap-3 sm:gap-4 lg:contents"
+          }
+        >
+          <div
+            className={`min-w-0 lg:col-start-1 lg:row-start-1 ${
+              keyboardOpen ? "shrink-0 space-y-1.5 lg:space-y-3" : "space-y-3"
+            }`}
+          >
+            {!keyboardOpen && (
+              <div className="flex items-center justify-between px-1 sm:hidden">
+                <div className="min-w-0">
+                  <h1 className="truncate text-sm font-semibold">{room.name}</h1>
+                  <p className="mt-0.5 text-xs text-muted">Sala {room.roomId}</p>
+                </div>
+                <span className="shrink-0 text-xs text-muted">{room.users.length} conectados</span>
+              </div>
+            )}
+            {bannerMessage && (
+              <div
+                role="alert"
+                className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-1.5 text-xs ${
+                  fatalError
+                    ? "border-rose-400/25 bg-rose-400/10 text-rose-200"
+                    : "border-amber-400/25 bg-amber-400/10 text-amber-100"
+                }`}
+              >
+                <span className="truncate">{bannerMessage}</span>
+                {connectionStatus !== "connected" && (
+                  <button
+                    type="button"
+                    onClick={reconnect}
+                    className="shrink-0 rounded border border-current/30 px-2 py-0.5 text-[11px] font-medium hover:bg-white/5"
+                  >
+                    Reintentar
+                  </button>
+                )}
+              </div>
+            )}
+            {!keyboardOpen && (
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-xs font-medium text-[#cbd6e5]">
+                  {isCrunchyroll ? "Sincronización Crunchyroll" : "Ahora en reproducción"}
+                </h2>
+                {!isCrunchyroll && (
+                  <a href="#playlist" className="text-xs text-blue-bright hover:text-white">
+                    Ver videos siguientes ({room.playlist.length})
+                  </a>
+                )}
+              </div>
+            )}
+            {isCrunchyroll ? (
+              <CrunchyrollPanel
+                roomId={room.roomId}
+                crunchyrollUrl={room.crunchyrollUrl ?? null}
+                isHost={isHost}
+                compact={keyboardOpen}
+                initialTime={room.currentTime}
+                initialPlaying={room.isPlaying}
+                sync={sync}
+                onAction={sendAction}
+                onChangeUrl={setCrunchyrollUrl}
+                onRequestSync={!isHost ? requestSync : undefined}
+                liveTimeRef={liveTimeRef}
+              />
+            ) : (
+              <YouTubePlayer
+                videoId={room.videoId}
+                sync={sync}
+                compact={keyboardOpen}
+                onAction={sendAction}
+                onEnded={isHost ? playNextVideo : undefined}
+                onRequestSync={!isHost ? requestSync : undefined}
+                liveTimeRef={liveTimeRef}
+              />
             )}
           </div>
-          {isCrunchyroll ? (
-            <CrunchyrollPanel
-              roomId={room.roomId}
-              crunchyrollUrl={room.crunchyrollUrl ?? null}
-              isHost={isHost}
-              initialTime={room.currentTime}
-              initialPlaying={room.isPlaying}
-              sync={sync}
-              onAction={sendAction}
-              onChangeUrl={setCrunchyrollUrl}
-              onRequestSync={!isHost ? requestSync : undefined}
-              liveTimeRef={liveTimeRef}
-            />
-          ) : (
-            <YouTubePlayer
-              videoId={room.videoId}
-              sync={sync}
-              onAction={sendAction}
-              onEnded={isHost ? playNextVideo : undefined}
-              onRequestSync={!isHost ? requestSync : undefined}
-              liveTimeRef={liveTimeRef}
-            />
-          )}
-        </div>
 
-        <div className="min-w-0 lg:sticky lg:top-5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[calc(100vh-112px)]">
-          <ChatPanel
-            messages={room.messages}
-            currentUserId={userId}
-            connectionStatus={connectionStatus}
-            onSend={sendMessage}
-          />
+          <div
+            className={`min-w-0 lg:sticky lg:top-5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[calc(100vh-112px)] ${
+              keyboardOpen ? "min-h-0 flex-1" : ""
+            }`}
+          >
+            <ChatPanel
+              messages={room.messages}
+              currentUserId={userId}
+              connectionStatus={connectionStatus}
+              compact={keyboardOpen}
+              onInputFocusChange={setChatFocused}
+              onSend={sendMessage}
+            />
+          </div>
         </div>
 
         <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2">

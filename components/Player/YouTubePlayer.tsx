@@ -19,6 +19,7 @@ const SYNC_DRIFT_TOLERANCE_SECONDS = 2.5;
 interface YouTubePlayerProps {
   videoId: string | null;
   sync: PlaybackSync | null;
+  compact?: boolean;
   onAction: (type: PlaybackSync["type"], currentTime: number) => void;
   onEnded?: () => void;
   onRequestSync?: () => void;
@@ -28,6 +29,7 @@ interface YouTubePlayerProps {
 export function YouTubePlayer({
   videoId,
   sync,
+  compact = false,
   onAction,
   onEnded,
   onRequestSync,
@@ -256,7 +258,11 @@ export function YouTubePlayer({
 
   return (
     <div className="panel overflow-hidden">
-      <div className="relative aspect-video bg-[#030508]">
+      <div
+        className={`relative bg-[#030508] ${
+          compact ? "h-[min(34vh,176px)] w-full lg:h-auto lg:aspect-video" : "aspect-video"
+        }`}
+      >
         <div ref={mountRef} className="youtube-player-frame absolute inset-0" />
         {!videoId && (
           <div className="absolute inset-0 z-10 grid place-items-center bg-[#030508]">
@@ -303,7 +309,11 @@ export function YouTubePlayer({
           </div>
         )}
       </div>
-      <div className="flex items-center gap-2.5 border-t border-[#1c2838] px-3 py-3 sm:gap-3 sm:px-4">
+      <div
+        className={`items-center gap-2.5 border-t border-[#1c2838] px-3 py-3 sm:gap-3 sm:px-4 ${
+          compact ? "hidden lg:flex" : "flex"
+        }`}
+      >
         <button
           type="button"
           onClick={() => perform("seek", Math.max(0, currentTime - 10))}

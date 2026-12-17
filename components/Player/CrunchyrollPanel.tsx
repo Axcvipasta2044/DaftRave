@@ -25,6 +25,7 @@ interface CrunchyrollPanelProps {
   roomId: string;
   crunchyrollUrl: string | null;
   isHost: boolean;
+  compact?: boolean;
   initialTime: number;
   initialPlaying: boolean;
   sync: PlaybackSync | null;
@@ -38,6 +39,7 @@ export function CrunchyrollPanel({
   roomId,
   crunchyrollUrl,
   isHost,
+  compact = false,
   initialTime,
   initialPlaying,
   sync,
@@ -157,7 +159,11 @@ export function CrunchyrollPanel({
 
   return (
     <div className="panel overflow-hidden">
-      <div className="relative bg-gradient-to-br from-[#16100c] via-[#0b1018] to-[#080d14] p-5 sm:p-6">
+      <div
+        className={`relative bg-gradient-to-br from-[#16100c] via-[#0b1018] to-[#080d14] ${
+          compact ? "hidden p-5 sm:p-6 lg:block" : "p-5 sm:p-6"
+        }`}
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F47521]/35 bg-[#F47521]/15 px-2.5 py-1 text-[11px] font-semibold text-[#ff9a57]">
@@ -273,7 +279,12 @@ export function CrunchyrollPanel({
       </div>
 
       {isHost && (
-        <form onSubmit={submitUrl} className="border-t border-[#1c2838] bg-[#080d14]/70 p-3 sm:p-4">
+        <form
+          onSubmit={submitUrl}
+          className={`border-t border-[#1c2838] bg-[#080d14]/70 p-3 sm:p-4 ${
+            compact ? "hidden lg:block" : "block"
+          }`}
+        >
           <label htmlFor="next-crunchyroll-url" className="block text-[11px] font-medium text-[#cbd6e5]">
             Cambiar episodio de Crunchyroll (anfitrión)
           </label>

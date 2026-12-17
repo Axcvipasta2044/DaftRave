@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageCircle, Reply, Send, X } from "lucide-react";
+import { ChevronDown, MessageCircle, Reply, Send, X } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import type { ChatMessage, ChatReply, ConnectionStatus } from "@/types";
 
@@ -8,6 +8,8 @@ interface ChatPanelProps {
   messages: ChatMessage[];
   currentUserId: string;
   connectionStatus: ConnectionStatus;
+  compact?: boolean;
+  onInputFocusChange?: (focused: boolean) => void;
   onSend: (text: string, replyTo?: ChatReply) => void;
 }
 
@@ -15,6 +17,8 @@ export function ChatPanel({
   messages,
   currentUserId,
   connectionStatus,
+  compact = false,
+  onInputFocusChange,
   onSend,
 }: ChatPanelProps) {
   const [text, setText] = useState("");
@@ -24,6 +28,7 @@ export function ChatPanel({
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messageRefs = useRef(new Map<string, HTMLDivElement>());
   const isNearBottomRef = useRef(true);
   const prevCountRef = useRef(messages.length);
@@ -65,6 +70,46 @@ export function ChatPanel({
     }
   }, [messages, currentUserId]);
 
+  // Keep latest messages visible immediately when Android keyboard opens/resizes the chat box.
+  useEffect(() => {
+    if (!compact) return;
+    const raf = window.requestAnimationFrame(() => scrollChatToBottom(false));
+    return () => window.cancelAnimationFrame(raf);
+  }, [compact]);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    };
+  }, []);
+
+  function handleInputFocus() {
+    if (blurTimerRef.current) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+    onInputFocusChange?.(true);
+  }
+
+  function handleInputBlur() {
+    if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    blurTimerRef.current = setTimeout(() => {
+      blurTimerRef.current = null;
+      if (document.activeElement !== inputRef.current) {
+        onInputFocusChange?.(false);
+      }
+    }, 220);
+  }
+
+  function dismissKeyboard() {
+    if (blurTimerRef.current) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+    inputRef.current?.blur();
+    onInputFocusChange?.(false);
+  }
+
   function selectReply(message: ChatMessage) {
     setReplyingTo({
       id: message.id,
@@ -97,16 +142,34 @@ export function ChatPanel({
   }
 
   return (
-    <aside className="panel relative flex h-[340px] flex-col overflow-hidden sm:h-[400px] lg:h-full lg:min-h-0">
-      <div className="flex h-[50px] shrink-0 items-center gap-2 border-b border-[#1c2838] px-4 sm:h-[54px]">
-        <MessageCircle size={16} className="text-blue-bright" />
-        <h2 className="text-sm font-semibold">Chat</h2>
-        <span className="ml-auto rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-muted">
+    <aside
+      className={`panel relative flex flex-col overflow-hidden lg:h-full lg:min-h-0 ${
+        compact ? "h-full min-h-0" : "h-[340px] sm:h-[400px]"
+      }`}
+    >
+      <div
+        className={`flex shrink-0 items-center gap-2 border-b border-[#1c2838] px-3 sm:px-4 ${
+          compact ? "h-[38px] lg:h-[54px]" : "h-[48px] sm:h-[54px]"
+        }`}
+      >
+        <MessageCircle size={15} className="text-blue-bright" />
+        <h2 className="text-xs font-semibold sm:text-sm">Chat</h2>
+        <span className="rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-muted">
           {messages.length}
         </span>
+        {compact && (
+          <button
+            type="button"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={dismissKeyboard}
+            className="ml-auto inline-flex items-center gap-1 rounded-md border border-[#263448] px-2 py-1 text-[11px] font-medium text-[#cbd6e5] transition hover:border-blue/70 hover:text-white lg:hidden"
+          >
+            <ChevronDown size={13} /> Listo
+          </button>
+        )}
       </div>
       {connectionStatus !== "connected" && (
-        <div className="shrink-0 border-b border-[#1c2838] bg-[#090e16] px-4 py-1.5 text-[11px] text-amber-200/90">
+        <div className="shrink-0 border-b border-[#1c2838] bg-[#090e16] px-3 py-1.5 text-[11px] text-amber-200/90 sm:px-4">
           {connectionStatus === "connecting"
             ? "Conectando al chat… puedes escribir y se enviará al conectar."
             : "Conexión inestable… tus mensajes quedarán en cola y se enviarán al volver."}
@@ -115,10 +178,12 @@ export function ChatPanel({
       <div
         ref={listRef}
         onScroll={handleScroll}
-        className="scrollbar-thin relative min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3 sm:p-4"
+        className={`scrollbar-thin relative min-h-0 flex-1 overflow-y-auto overscroll-contain ${
+          compact ? "space-y-2 p-2.5 lg:space-y-3 lg:p-4" : "space-y-3 p-3 sm:p-4"
+        }`}
       >
         {messages.length === 0 ? (
-          <div className="grid h-full min-h-[160px] place-items-center text-center text-xs text-muted">
+          <div className="grid h-full min-h-[100px] place-items-center text-center text-xs text-muted">
             <p>
               Aún no hay mensajes.
               <br />
@@ -141,7 +206,7 @@ export function ChatPanel({
                   own ? "items-end" : "items-start"
                 } ${isHighlighted ? "bg-blue/15" : ""}`}
               >
-                <div className="mb-1 flex items-center gap-2 text-[10px] text-muted">
+                <div className="mb-0.5 flex items-center gap-2 text-[10px] text-muted">
                   {!own && <span className="font-medium text-[#cbd6e5]">{message.userName}</span>}
                   <time>
                     {new Date(message.timestamp).toLocaleTimeString([], {
@@ -163,6 +228,9 @@ export function ChatPanel({
                   <div
                     role="button"
                     tabIndex={0}
+                    onPointerDown={(event) => {
+                      if (compact) event.preventDefault();
+                    }}
                     onClick={() => selectReply(message)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
@@ -171,7 +239,7 @@ export function ChatPanel({
                       }
                     }}
                     title="Toca para responder"
-                    className={`min-w-0 cursor-pointer break-words rounded-xl px-3 py-2 text-left text-sm leading-5 transition ${
+                    className={`min-w-0 cursor-pointer break-words rounded-xl px-3 py-1.5 text-left text-sm leading-5 transition ${
                       own
                         ? `rounded-tr-sm bg-blue/20 text-[#e7f2ff] hover:bg-blue/25 ${
                             message.pending ? "opacity-75" : ""
@@ -200,6 +268,9 @@ export function ChatPanel({
                   </div>
                   <button
                     type="button"
+                    onPointerDown={(event) => {
+                      if (compact) event.preventDefault();
+                    }}
                     onClick={() => selectReply(message)}
                     aria-label={`Responder a ${own ? "tu mensaje" : message.userName}`}
                     className="shrink-0 rounded-md p-1.5 text-muted opacity-70 transition hover:bg-white/5 hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
@@ -216,15 +287,16 @@ export function ChatPanel({
       {showScrollBottom && (
         <button
           type="button"
+          onPointerDown={(event) => event.preventDefault()}
           onClick={() => scrollChatToBottom(true)}
-          className="absolute bottom-[68px] left-1/2 z-10 -translate-x-1/2 rounded-full border border-blue/40 bg-[#0d1726]/95 px-3 py-1 text-[11px] font-medium text-blue-bright shadow-lg backdrop-blur transition hover:bg-blue/20"
+          className="absolute bottom-[64px] left-1/2 z-10 -translate-x-1/2 rounded-full border border-blue/40 bg-[#0d1726]/95 px-3 py-1 text-[11px] font-medium text-blue-bright shadow-lg backdrop-blur transition hover:bg-blue/20"
         >
           ↓ Ver mensajes nuevos
         </button>
       )}
 
       {replyingTo && (
-        <div className="flex shrink-0 items-center gap-2 border-t border-[#1c2838] bg-[#080d14] px-3 py-2 text-xs">
+        <div className="flex shrink-0 items-center gap-2 border-t border-[#1c2838] bg-[#080d14] px-3 py-1.5 text-xs">
           <Reply size={13} className="shrink-0 text-blue-bright" />
           <div className="min-w-0 flex-1 border-l-2 border-blue-bright pl-2">
             <p className="truncate text-[11px] font-medium text-blue-bright">
@@ -234,6 +306,7 @@ export function ChatPanel({
           </div>
           <button
             type="button"
+            onPointerDown={(event) => event.preventDefault()}
             onClick={() => setReplyingTo(null)}
             aria-label="Cancelar respuesta"
             className="shrink-0 rounded p-1 text-muted transition hover:bg-white/5 hover:text-white"
@@ -243,10 +316,12 @@ export function ChatPanel({
         </div>
       )}
 
-      <form onSubmit={submit} className="flex shrink-0 gap-2 border-t border-[#1c2838] p-2.5 sm:p-3">
+      <form onSubmit={submit} className="flex shrink-0 gap-2 border-t border-[#1c2838] p-2 sm:p-3">
         <input
           ref={inputRef}
           value={text}
+          onFocus={handleInputFocus}
+          onBlur={handleInputBlur}
           onChange={(event) => setText(event.target.value)}
           maxLength={500}
           placeholder={replyingTo ? `Responder a ${replyingTo.userName}…` : "Escribe un mensaje…"}
@@ -255,6 +330,7 @@ export function ChatPanel({
         />
         <button
           type="submit"
+          onPointerDown={(event) => event.preventDefault()}
           disabled={!text.trim()}
           aria-label="Enviar mensaje"
           className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-blue text-white transition hover:bg-blue-bright disabled:cursor-not-allowed disabled:opacity-40"
