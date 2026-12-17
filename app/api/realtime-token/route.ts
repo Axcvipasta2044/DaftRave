@@ -35,6 +35,31 @@ async function parsePostParams(request: NextRequest): Promise<TokenParams> {
   };
 }
 
+function describeAblyServerError(error: unknown): { message: string; status: number } {
+  const err = error as { code?: number; statusCode?: number; message?: string } | null;
+  const code = err?.code ?? 0;
+
+  if (code === 40160) {
+    return {
+      message:
+        "La clave ABLY_API_KEY no tiene permisos suficientes (necesita publish, subscribe y presence).",
+      status: 503,
+    };
+  }
+  if (code >= 40100 && code < 40200) {
+    return {
+      message: `ABLY_API_KEY fue rechazada por Ably (código ${code}). Verifica que copiaste la clave completa y activa.`,
+      status: 503,
+    };
+  }
+  return {
+    message: code
+      ? `No se pudo autenticar con Ably (código ${code}). Intenta de nuevo.`
+      : "No se pudo conectar al servicio realtime. Intenta de nuevo.",
+    status: 503,
+  };
+}
+
 export async function POST(request: NextRequest) {
   const { roomId, clientId, hostCredential } = await parsePostParams(request);
 
@@ -56,22 +81,28 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const tokenParams: Ably.TokenParams = {
+    clientId,
+    ttl: 3600 * 1000,
+    capability: JSON.stringify({
+      [`daftrave:${roomId}`]: ["publish", "subscribe", "presence"],
+    }),
+  };
+
   try {
     const ably = new Ably.Rest({ key: apiKey });
-    const tokenRequest = await ably.auth.createTokenRequest({
-      clientId,
-      capability: {
-        [`daftrave:${roomId}`]: ["publish", "subscribe", "presence"],
-      },
-    });
-    return NextResponse.json(tokenRequest, {
+    // Exchange for a ready-to-use TokenDetails on the server so clients on slow/unstable
+    // networks skip an extra round-trip to Ably REST and invalid keys fail fast with clear errors.
+    const tokenDetails = await ably.auth.requestToken(tokenParams);
+    return NextResponse.json(tokenDetails, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
     console.error("Could not issue Ably token:", error);
+    const { message, status } = describeAblyServerError(error);
     return NextResponse.json(
-      { error: "No se pudo conectar al servicio realtime." },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
+      { error: message },
+      { status, headers: { "Cache-Control": "no-store" } },
     );
   }
 }

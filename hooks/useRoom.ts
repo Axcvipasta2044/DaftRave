@@ -18,7 +18,7 @@ import type {
   RoomUser,
 } from "@/types";
 
-const HOST_DISCONNECTED_ERROR = "El anfitrión se desconectó de la sala.";
+const HOST_DISCONNECTED_NOTICE = "El anfitrión se desconectó de la sala.";
 
 interface QueuedChatPayload {
   id: string;
@@ -81,19 +81,43 @@ function sanitizeMessages(messages: ChatMessage[]): ChatMessage[] {
     .slice(-100);
 }
 
-function describeConnectionReason(reason?: Ably.ErrorInfo | null): string {
-  if (!reason) return "Conexión lenta o inestable. Reintentando…";
+function describeConnectionReason(reason?: Ably.ErrorInfo | null): {
+  message: string;
+  fatal: boolean;
+} {
+  if (!reason) {
+    return {
+      message: "Red inestable. Reintentando conexión automáticamente…",
+      fatal: false,
+    };
+  }
   const code = reason.code ?? 0;
   if (code === 40160) {
-    return "La clave de Ably no tiene permisos suficientes (necesita publish, subscribe y presence).";
+    return {
+      message:
+        "La clave ABLY_API_KEY no tiene permisos suficientes (necesita publish, subscribe y presence).",
+      fatal: true,
+    };
   }
   if (code >= 40100 && code < 40200) {
-    return "Error de autenticación con Ably. Revisa que ABLY_API_KEY sea correcta y sin espacios.";
+    const suffix = reason.message ? ` — ${reason.message}` : "";
+    return {
+      message: `Error de autenticación con Ably (código ${code})${suffix}. Revisa ABLY_API_KEY en Vercel.`,
+      fatal: true,
+    };
   }
   if (code >= 40000 && code < 50000 && reason.message) {
-    return reason.message;
+    return {
+      message: `${reason.message} (código ${code})`,
+      fatal: code !== 40170,
+    };
   }
-  return "Conexión lenta o inestable. Reintentando automáticamente…";
+  return {
+    message: code
+      ? `Red lenta o inestable, reintentando… (código ${code})`
+      : "Red lenta o inestable, reintentando automáticamente…",
+    fatal: false,
+  };
 }
 
 export function useRoom(
@@ -104,8 +128,10 @@ export function useRoom(
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [userId, setUserId] = useState("");
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
-  const [error, setError] = useState("");
+  const [fatalError, setFatalError] = useState("");
+  const [notice, setNotice] = useState("");
   const [sync, setSync] = useState<PlaybackSync | null>(null);
+  const [attemptNonce, setAttemptNonce] = useState(0);
 
   const roomRef = useRef<RoomSnapshot | null>(null);
   const userIdRef = useRef("");
@@ -131,17 +157,17 @@ export function useRoom(
   const publish = useCallback(async (eventName: string, data: Record<string, unknown>) => {
     const channel = channelRef.current;
     if (!channel) {
-      setError("Aún conectando con la sala. Intenta de nuevo en un momento.");
+      setNotice("Aún conectando con la sala. Intenta de nuevo en un momento.");
       return false;
     }
     try {
       await channel.publish(eventName, data);
       return true;
     } catch (cause) {
-      setError(
+      setNotice(
         cause instanceof Error
           ? cause.message
-          : "No se pudo enviar la actualización. Revisa tu conexión.",
+          : "Conexión inestable: no se pudo enviar la actualización.",
       );
       return false;
     }
@@ -157,7 +183,6 @@ export function useRoom(
         await channel.publish("chat:send", item);
         outboxRef.current = outboxRef.current.filter((entry) => entry.id !== item.id);
       } catch {
-        // Keep remaining items queued until next reconnect.
         break;
       }
     }
@@ -165,13 +190,14 @@ export function useRoom(
 
   useEffect(() => {
     if (!isValidRoomId(roomId)) {
-      setError("El código de sala no es válido.");
+      setFatalError("El código de sala no es válido.");
+      setNotice("");
       setRoom(null);
       setConnectionStatus("failed");
       return;
     }
 
-    // Wait for page hydration (undefined) or guest name prompt (null) before opening a connection.
+    // Wait for hydration (undefined) or guest name prompt (null) before opening a connection.
     if (displayName === undefined || displayName === null) {
       return;
     }
@@ -189,7 +215,7 @@ export function useRoom(
     let client: Ably.RealtimeClient | null = null;
     let channel: Ably.RealtimeChannel | null = null;
     let snapshotTimeout: ReturnType<typeof setTimeout> | null = null;
-    const retryTimeouts: Array<ReturnType<typeof setTimeout>> = [];
+    let snapshotInterval: ReturnType<typeof setInterval> | null = null;
 
     const sessionUserId = cached?.userId ?? createGuestId();
     const hostCredential = cached?.hostCredential ?? null;
@@ -197,7 +223,8 @@ export function useRoom(
     hostCredentialRef.current = hostCredential;
     presenceUsersRef.current = new Map();
     setUserId(sessionUserId);
-    setError("");
+    setFatalError("");
+    setNotice("");
     setConnectionStatus("connecting");
 
     if (cached) {
@@ -211,11 +238,9 @@ export function useRoom(
 
     function clearSnapshotTimers() {
       if (snapshotTimeout) clearTimeout(snapshotTimeout);
+      if (snapshotInterval) clearInterval(snapshotInterval);
       snapshotTimeout = null;
-      while (retryTimeouts.length > 0) {
-        const timer = retryTimeouts.pop();
-        if (timer) clearTimeout(timer);
-      }
+      snapshotInterval = null;
     }
 
     function updatePresenceUsers() {
@@ -285,8 +310,15 @@ export function useRoom(
         );
         updatePresenceUsers();
       } catch {
-        // Presence is best-effort on slow connections or restricted keys; do not block chat/sync.
+        // Presence is best-effort on unstable networks; never block chat or playback sync.
       }
+    }
+
+    function sendStateRequest() {
+      if (disposed || !channel) return;
+      void channel
+        .publish("room:request-state", { requesterId: sessionUserId })
+        .catch(() => undefined);
     }
 
     async function handleMessage(message: Ably.InboundMessage) {
@@ -329,7 +361,8 @@ export function useRoom(
         waitingForSnapshotRef.current?.();
         waitingForSnapshotRef.current = null;
         clearSnapshotTimers();
-        setError("");
+        setFatalError("");
+        setNotice("");
         return;
       }
 
@@ -452,6 +485,7 @@ export function useRoom(
       if (disposed || !client) return;
       if (client.connection.state !== "connected") {
         setConnectionStatus(hasConnectedOnce ? "reconnecting" : "connecting");
+        setNotice("Señal recuperada, reconectando…");
         client.connection.connect();
       }
     }
@@ -459,7 +493,7 @@ export function useRoom(
     function handleOffline() {
       if (disposed) return;
       setConnectionStatus("disconnected");
-      setError("Sin conexión a internet. Reconectaremos automáticamente al volver.");
+      setNotice("Sin conexión a internet. Reconectaremos automáticamente al volver.");
     }
 
     window.addEventListener("online", handleOnline);
@@ -471,8 +505,16 @@ export function useRoom(
           roomId,
           sessionUserId,
           hostCredential,
-          (authErrorMessage) => {
-            if (!disposed) setError(authErrorMessage);
+          (authErrorMessage, isFatal) => {
+            if (disposed) return;
+            if (isFatal) {
+              clearSnapshotTimers();
+              waitingForSnapshotRef.current = null;
+              setFatalError(authErrorMessage);
+              setConnectionStatus("failed");
+            } else {
+              setNotice(authErrorMessage);
+            }
           },
         );
         if (disposed) {
@@ -483,55 +525,92 @@ export function useRoom(
         channel = client.channels.get(`daftrave:${roomId}`);
         channelRef.current = channel;
 
+        const ensureAttachedAndSynced = () => {
+          if (disposed || !channel) return;
+          const attachPromise =
+            channel.state === "attached"
+              ? Promise.resolve()
+              : channel.attach().catch(() => undefined);
+          void attachPromise.then(() => {
+            if (disposed) return;
+            void flushOutbox();
+            void syncPresence();
+            if (waitingForSnapshotRef.current) {
+              sendStateRequest();
+            } else if (roomRef.current && roomRef.current.hostId !== sessionUserId) {
+              sendStateRequest();
+            }
+          });
+        };
+
         const applyConnectionState = (
           state: Ably.ConnectionState,
           reason?: Ably.ErrorInfo | null,
         ) => {
           if (disposed) return;
           if (state === "connected") {
-            const wasReconnect = hasConnectedOnce;
             hasConnectedOnce = true;
             setConnectionStatus("connected");
-            setError((prev) => (prev === HOST_DISCONNECTED_ERROR ? prev : ""));
-            void flushOutbox();
-            if (wasReconnect) {
-              void syncPresence();
-              if (roomRef.current && roomRef.current.hostId !== sessionUserId) {
-                void channel
-                  ?.publish("room:request-state", { requesterId: sessionUserId })
-                  .catch(() => undefined);
-              }
-            }
+            setNotice((prev) => (prev === HOST_DISCONNECTED_NOTICE ? prev : ""));
+            ensureAttachedAndSynced();
           } else if (state === "connecting") {
             setConnectionStatus(hasConnectedOnce ? "reconnecting" : "connecting");
           } else if (state === "disconnected") {
-            setConnectionStatus(hasConnectedOnce ? "reconnecting" : "disconnected");
-            if (reason) setError(describeConnectionReason(reason));
+            const info = describeConnectionReason(reason);
+            if (info.fatal) {
+              clearSnapshotTimers();
+              waitingForSnapshotRef.current = null;
+              setFatalError(info.message);
+              setConnectionStatus("failed");
+            } else {
+              setConnectionStatus(hasConnectedOnce ? "reconnecting" : "connecting");
+              setNotice(info.message);
+            }
           } else if (state === "suspended") {
+            const info = describeConnectionReason(reason);
             setConnectionStatus("disconnected");
-            setError(describeConnectionReason(reason));
+            if (info.fatal) {
+              clearSnapshotTimers();
+              waitingForSnapshotRef.current = null;
+              setFatalError(info.message);
+            } else {
+              setNotice(info.message);
+            }
           } else if (state === "failed") {
+            const info = describeConnectionReason(reason);
+            clearSnapshotTimers();
+            waitingForSnapshotRef.current = null;
             setConnectionStatus("failed");
-            setError(describeConnectionReason(reason));
+            setFatalError(info.message);
           }
         };
 
         client.connection.on((change) => {
           applyConnectionState(change.current, change.reason);
         });
-        applyConnectionState(client.connection.state, client.connection.errorReason);
 
-        await channel.subscribe(handleMessage);
-        if (disposed) return;
+        channel.on((stateChange) => {
+          if (disposed) return;
+          if (stateChange.current === "attached") {
+            void flushOutbox();
+            void syncPresence();
+            if (waitingForSnapshotRef.current) sendStateRequest();
+          } else if (stateChange.current === "failed" && stateChange.reason) {
+            const info = describeConnectionReason(stateChange.reason);
+            if (info.fatal) setFatalError(info.message);
+            else setNotice(info.message);
+          }
+        });
 
-        // Subscribe to presence updates without blocking messages/chat.
+        // Register listeners without letting a transient initial attach error kill the session.
+        void channel.subscribe(handleMessage).catch(() => undefined);
         void channel.presence
           .subscribe((member) => {
             const current = roomRef.current;
             if (member.action === "leave" || member.action === "absent") {
               presenceUsersRef.current.delete(member.clientId);
               if (member.clientId === current?.hostId && sessionUserId !== current.hostId) {
-                setError(HOST_DISCONNECTED_ERROR);
+                setNotice(HOST_DISCONNECTED_NOTICE);
               }
             } else {
               presenceUsersRef.current.set(
@@ -539,60 +618,42 @@ export function useRoom(
                 presenceUser(member, current?.hostId ?? null),
               );
               if (member.clientId === current?.hostId && sessionUserId !== current.hostId) {
-                setError((previous) => (previous === HOST_DISCONNECTED_ERROR ? "" : previous));
+                setNotice((previous) => (previous === HOST_DISCONNECTED_NOTICE ? "" : previous));
               }
             }
             updatePresenceUsers();
           })
-          .then(() => syncPresence())
           .catch(() => undefined);
 
-        if (client.connection.state === "connected") {
-          hasConnectedOnce = true;
-          setConnectionStatus("connected");
-          void flushOutbox();
-        }
+        applyConnectionState(client.connection.state, client.connection.errorReason);
 
         if (cached?.hostCredential && cached.snapshot.hostId === sessionUserId) {
           updatePresenceUsers();
         } else {
-          await new Promise<void>((resolve, reject) => {
-            waitingForSnapshotRef.current = resolve;
-
-            const requestState = () => {
-              if (!disposed && waitingForSnapshotRef.current) {
-                void channel
-                  ?.publish("room:request-state", { requesterId: sessionUserId })
-                  .catch(() => undefined);
-              }
-            };
-
-            // Retry multiple times for users on slow/high-latency networks.
-            for (const delay of [3000, 7000, 12000]) {
-              retryTimeouts.push(setTimeout(requestState, delay));
+          waitingForSnapshotRef.current = () => {
+            clearSnapshotTimers();
+          };
+          sendStateRequest();
+          snapshotInterval = setInterval(() => {
+            if (!disposed && waitingForSnapshotRef.current) {
+              sendStateRequest();
             }
-
-            snapshotTimeout = setTimeout(() => {
-              waitingForSnapshotRef.current = null;
-              clearSnapshotTimers();
-              clearCachedRoom(roomId);
-              roomRef.current = null;
-              setRoom(null);
-              reject(
-                new Error(
-                  "No encontramos esa sala activa o la conexión tardó demasiado. Revisa el código o pide al anfitrión que verifique su conexión.",
-                ),
-              );
-            }, 18000);
-
-            void channel
-              ?.publish("room:request-state", { requesterId: sessionUserId })
-              .catch(reject);
-          });
+          }, 3500);
+          snapshotTimeout = setTimeout(() => {
+            if (disposed || !waitingForSnapshotRef.current) return;
+            waitingForSnapshotRef.current = null;
+            clearSnapshotTimers();
+            clearCachedRoom(roomId);
+            roomRef.current = null;
+            setRoom(null);
+            setFatalError(
+              "No recibimos respuesta del anfitrión. Puede que la sala ya no esté activa o haya una caída de red.",
+            );
+          }, 25000);
         }
       } catch (cause) {
         if (!disposed) {
-          setError(cause instanceof Error ? cause.message : "No se pudo entrar a la sala.");
+          setFatalError(cause instanceof Error ? cause.message : "No se pudo entrar a la sala.");
           setConnectionStatus("failed");
         }
       }
@@ -613,9 +674,8 @@ export function useRoom(
       if (client) client.close();
       if (clientRef.current === client) clientRef.current = null;
       if (channelRef.current === channel) channelRef.current = null;
-      setConnectionStatus("disconnected");
     };
-  }, [roomId, displayName, updateRoom, publish, flushOutbox]);
+  }, [roomId, displayName, attemptNonce, updateRoom, publish, flushOutbox]);
 
   const sendAction = useCallback(
     (type: PlaybackSync["type"], currentTime: number) => {
@@ -634,7 +694,7 @@ export function useRoom(
   const selectVideo = useCallback(
     (videoId: string, autoplay = false) => {
       if (roomRef.current?.hostId !== userIdRef.current) {
-        setError("Solo el anfitrión puede cambiar el video.");
+        setNotice("Solo el anfitrión puede cambiar el video.");
         return;
       }
       void publish("video:select", { videoId, autoplay });
@@ -645,7 +705,7 @@ export function useRoom(
   const removeVideo = useCallback(
     (videoId: string) => {
       if (roomRef.current?.hostId !== userIdRef.current) {
-        setError("Solo el anfitrión puede quitar videos de la cola.");
+        setNotice("Solo el anfitrión puede quitar videos de la cola.");
         return;
       }
       void publish("video:remove", { videoId });
@@ -681,7 +741,6 @@ export function useRoom(
         timestamp: Date.now(),
       };
 
-      // Optimistically render immediately so slow networks feel responsive.
       if (current && userIdRef.current) {
         const optimistic: ChatMessage = {
           id: payload.id,
@@ -706,7 +765,7 @@ export function useRoom(
 
       void channel.publish("chat:send", payload).catch(() => {
         outboxRef.current.push(payload);
-        setError("Conexión lenta: tu mensaje se enviará en cuanto se restablezca la señal.");
+        setNotice("Conexión lenta: tu mensaje se enviará en cuanto se restablezca la señal.");
       });
     },
     [updateRoom],
@@ -720,8 +779,14 @@ export function useRoom(
 
   const reconnect = useCallback(() => {
     const client = clientRef.current;
-    if (!client) return;
-    setError("");
+    if (!roomRef.current || !client || client.connection.state === "failed") {
+      setFatalError("");
+      setNotice("");
+      setConnectionStatus("connecting");
+      setAttemptNonce((count) => count + 1);
+      return;
+    }
+    setNotice("Reconectando…");
     setConnectionStatus("reconnecting");
     client.connection.connect();
   }, []);
@@ -736,7 +801,8 @@ export function useRoom(
     userId,
     connected: connectionStatus === "connected",
     connectionStatus,
-    error,
+    fatalError,
+    notice,
     sync,
     sendAction,
     addVideo,

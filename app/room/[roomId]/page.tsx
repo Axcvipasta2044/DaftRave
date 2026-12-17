@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertCircle, ArrowRight, Loader2, Radio } from "lucide-react";
+import { AlertCircle, ArrowRight, Loader2, Radio, RefreshCw } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ChatPanel } from "@/components/Chat/ChatPanel";
@@ -47,7 +47,8 @@ export default function RoomPage() {
     room,
     userId,
     connectionStatus,
-    error,
+    fatalError,
+    notice,
     sync,
     sendAction,
     addVideo,
@@ -147,36 +148,49 @@ export default function RoomPage() {
   }
 
   if (!room) {
+    const isFatal = Boolean(fatalError);
     return (
       <main className="grid min-h-screen place-items-center bg-ink px-4 text-white">
         <div className="panel w-full max-w-md p-6 text-center sm:p-7">
           <span
             className={`mx-auto grid h-11 w-11 place-items-center rounded-full ${
-              error ? "bg-rose-400/10 text-rose-300" : "bg-blue/15 text-blue-bright"
+              isFatal ? "bg-rose-400/10 text-rose-300" : "bg-blue/15 text-blue-bright"
             }`}
           >
-            {error ? <AlertCircle size={20} /> : <Loader2 size={20} className="animate-spin" />}
+            {isFatal ? <AlertCircle size={20} /> : <Loader2 size={20} className="animate-spin" />}
           </span>
           <h1 className="mt-4 text-lg font-semibold">
-            {error ? "No se pudo entrar" : "Conectando con la sala…"}
+            {isFatal ? "No se pudo entrar" : "Conectando con la sala…"}
           </h1>
           <p className="mt-2 text-sm text-muted">
-            {error || "Un momento, estamos preparando tu reproductor."}
+            {fatalError || notice || "Esperando respuesta de la sala. Esto puede tardar unos segundos si la red está lenta."}
           </p>
-          {error && (
-            <Link
-              href="/"
-              className="mt-5 inline-flex rounded-lg bg-blue px-4 py-2.5 text-sm font-medium hover:bg-blue-bright"
-            >
-              Volver al inicio
-            </Link>
-          )}
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {(isFatal || notice) && (
+              <button
+                type="button"
+                onClick={reconnect}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-bright"
+              >
+                <RefreshCw size={14} /> Reintentar
+              </button>
+            )}
+            {isFatal && (
+              <Link
+                href="/"
+                className="inline-flex rounded-lg border border-[#31435b] px-4 py-2.5 text-sm font-medium text-[#e1e9f4] transition hover:border-blue/70 hover:bg-blue/5"
+              >
+                Volver al inicio
+              </Link>
+            )}
+          </div>
         </div>
       </main>
     );
   }
 
   const isHost = room.hostId === userId;
+  const bannerMessage = fatalError || notice;
 
   return (
     <main className="min-h-screen w-full overflow-x-hidden bg-ink text-white">
@@ -196,10 +210,26 @@ export default function RoomPage() {
             </div>
             <span className="shrink-0 text-xs text-muted">{room.users.length} conectados</span>
           </div>
-          {error && (
-            <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/5 px-3 py-2 text-xs text-rose-200">
-              {error}
-            </p>
+          {bannerMessage && (
+            <div
+              role="alert"
+              className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${
+                fatalError
+                  ? "border-rose-400/25 bg-rose-400/10 text-rose-200"
+                  : "border-amber-400/25 bg-amber-400/10 text-amber-100"
+              }`}
+            >
+              <span>{bannerMessage}</span>
+              {connectionStatus !== "connected" && (
+                <button
+                  type="button"
+                  onClick={reconnect}
+                  className="shrink-0 rounded border border-current/30 px-2 py-1 text-[11px] font-medium hover:bg-white/5"
+                >
+                  Reintentar
+                </button>
+              )}
+            </div>
           )}
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs font-medium text-[#cbd6e5]">Ahora en reproducción</h2>

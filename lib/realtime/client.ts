@@ -6,6 +6,11 @@ import type { RoomSession, RoomSnapshot } from "@/types";
 const cachedRooms = new Map<string, RoomSession>();
 let ablySdkPromise: Promise<void> | null = null;
 
+export function preloadAblySdk(): void {
+  if (typeof window === "undefined" || window.Ably?.Realtime || ablySdkPromise) return;
+  void loadAblySdk().catch(() => undefined);
+}
+
 function loadAblySdk(): Promise<void> {
   if (typeof window === "undefined") {
     return Promise.reject(new Error("El cliente realtime solo está disponible en el navegador."));
@@ -20,7 +25,7 @@ function loadAblySdk(): Promise<void> {
       settled = true;
       ablySdkPromise = null;
       reject(new Error("La carga del servicio realtime tardó demasiado. Revisa tu conexión."));
-    }, 20000);
+    }, 25000);
 
     const finishResolve = () => {
       if (settled) return;
@@ -66,10 +71,14 @@ function loadAblySdk(): Promise<void> {
   return ablySdkPromise;
 }
 
+interface AuthFetchError extends Error {
+  fatal?: boolean;
+}
+
 async function fetchRealtimeToken(
   params: Record<string, string>,
   attempt = 0,
-): Promise<AblyTypes.TokenRequest> {
+): Promise<AblyTypes.TokenDetails | AblyTypes.TokenRequest> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 15000);
 
@@ -82,6 +91,7 @@ async function fetchRealtimeToken(
       signal: controller.signal,
     });
     const payload = (await response.json().catch(() => null)) as
+      | (AblyTypes.TokenDetails & { error?: undefined })
       | (AblyTypes.TokenRequest & { error?: undefined })
       | { error?: string }
       | null;
@@ -90,18 +100,21 @@ async function fetchRealtimeToken(
       const message =
         (payload && "error" in payload && typeof payload.error === "string" && payload.error) ||
         `No se pudo autenticar la sala (HTTP ${response.status}).`;
-      const error = new Error(message) as Error & { nonRetryable?: boolean };
+      const error = new Error(message) as AuthFetchError;
+      // 400 invalid identity or 503 with explicit ABLY_API_KEY configuration error should surface clearly.
       if (response.status >= 400 && response.status < 500) {
-        error.nonRetryable = true;
+        error.fatal = true;
+      } else if (message.includes("ABLY_API_KEY")) {
+        error.fatal = true;
       }
       throw error;
     }
 
-    return payload as AblyTypes.TokenRequest;
+    return payload as AblyTypes.TokenDetails | AblyTypes.TokenRequest;
   } catch (cause) {
-    const isNonRetryable = Boolean((cause as { nonRetryable?: boolean })?.nonRetryable);
-    if (attempt < 1 && !isNonRetryable) {
-      await new Promise((resolve) => window.setTimeout(resolve, 1200));
+    const isFatal = Boolean((cause as AuthFetchError | null)?.fatal);
+    if (attempt < 2 && !isFatal) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1000 * (attempt + 1)));
       return fetchRealtimeToken(params, attempt + 1);
     }
     if (cause instanceof DOMException && cause.name === "AbortError") {
@@ -121,7 +134,7 @@ export async function createRealtimeClient(
   roomId: string,
   clientId: string,
   hostCredential: string | null,
-  onAuthError?: (message: string) => void,
+  onAuthError?: (message: string, fatal: boolean) => void,
 ): Promise<AblyTypes.RealtimeClient> {
   const params: Record<string, string> = {
     roomId,
@@ -136,19 +149,23 @@ export async function createRealtimeClient(
   return new Realtime({
     clientId,
     echoMessages: true,
-    disconnectedRetryTimeout: 5000,
-    suspendedRetryTimeout: 15000,
-    realtimeRequestTimeout: 20000,
-    httpRequestTimeout: 20000,
+    queueMessages: true,
+    // Skip Ably's external internet-up.ably-realtime.com check, which frequently false-fails on unstable mobile networks.
+    disableConnectivityCheck: true,
+    disconnectedRetryTimeout: 3000,
+    suspendedRetryTimeout: 10000,
+    realtimeRequestTimeout: 25000,
+    httpRequestTimeout: 25000,
     authCallback: (_tokenParams, callback) => {
       void fetchRealtimeToken(params)
-        .then((tokenRequest) => {
-          callback(null, tokenRequest);
+        .then((tokenDetailsOrRequest) => {
+          callback(null, tokenDetailsOrRequest);
         })
         .catch((cause) => {
+          const authErr = cause as AuthFetchError | null;
           const message =
-            cause instanceof Error ? cause.message : "No se pudo autenticar con el servidor.";
-          onAuthError?.(message);
+            authErr instanceof Error ? authErr.message : "No se pudo autenticar con el servidor.";
+          onAuthError?.(message, Boolean(authErr?.fatal));
           callback(message, null);
         });
     },
