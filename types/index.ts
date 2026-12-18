@@ -28,6 +28,7 @@ export interface ChatMessage {
   userAvatar?: string | null;
   text: string;
   image?: string | null;
+  gifUrl?: string | null;
   kind?: "user" | "system";
   timestamp: number;
   replyTo?: ChatReply;

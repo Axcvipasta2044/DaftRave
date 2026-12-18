@@ -1,9 +1,21 @@
 "use client";
 
-import { ChevronDown, Download, ImagePlus, MessageCircle, Reply, Send, Smile, X } from "lucide-react";
+import {
+  ChevronDown,
+  Download,
+  ImagePlus,
+  Loader2,
+  MessageCircle,
+  Reply,
+  Search,
+  Send,
+  Smile,
+  X,
+} from "lucide-react";
 import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import type { TypingUser } from "@/hooks/useRoom";
 import { compressChatImageFile } from "@/lib/media/compressImage";
+import { isValidGifUrl, type GifResultItem } from "@/lib/media/gifs";
 import type { ChatMessage, ChatReply, ConnectionStatus } from "@/types";
 
 const EMOJI_GROUPS: Array<{ label: string; emojis: string[] }> = [
@@ -25,6 +37,15 @@ const EMOJI_GROUPS: Array<{ label: string; emojis: string[] }> = [
   },
 ];
 
+const GIF_QUICK_TAGS = [
+  { label: "Tendencias", query: "" },
+  { label: "Anime", query: "anime" },
+  { label: "Risa", query: "laugh" },
+  { label: "Wow", query: "wow" },
+  { label: "Aplausos", query: "clap" },
+  { label: "Baile", query: "dance" },
+];
+
 function formatTypingLabel(typingUsers: TypingUser[]): string {
   if (typingUsers.length === 0) return "";
   if (typingUsers.length === 1) return `${typingUsers[0].name} está escribiendo…`;
@@ -42,7 +63,12 @@ interface ChatPanelProps {
   compact?: boolean;
   onInputFocusChange?: (focused: boolean) => void;
   onTypingChange?: (isTyping: boolean) => void;
-  onSend: (text: string, replyTo?: ChatReply, image?: string | null) => void;
+  onSend: (
+    text: string,
+    replyTo?: ChatReply,
+    image?: string | null,
+    gifUrl?: string | null,
+  ) => void;
 }
 
 export function ChatPanel({
@@ -59,16 +85,23 @@ export function ChatPanel({
   const [pendingImage, setPendingImage] = useState<string | null>(null);
   const [imageBusy, setImageBusy] = useState(false);
   const [imageError, setImageError] = useState("");
-  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [lightboxMedia, setLightboxMedia] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatReply | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [gifOpen, setGifOpen] = useState(false);
+  const [gifQuery, setGifQuery] = useState("");
+  const [gifItems, setGifItems] = useState<GifResultItem[]>([]);
+  const [gifLoading, setGifLoading] = useState(false);
+  const [gifConfigured, setGifConfigured] = useState<boolean | null>(null);
+  const [gifError, setGifError] = useState("");
+  const [directGifInput, setDirectGifInput] = useState("");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const emojiContainerRef = useRef<HTMLDivElement>(null);
+  const pickerContainerRef = useRef<HTMLDivElement>(null);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messageRefs = useRef(new Map<string, HTMLDivElement>());
   const isNearBottomRef = useRef(true);
@@ -117,20 +150,22 @@ export function ChatPanel({
   }, [compact]);
 
   useEffect(() => {
-    if (!emojiOpen && !lightboxImage) return;
+    if (!emojiOpen && !gifOpen && !lightboxMedia) return;
     function onDocPointerDown(event: MouseEvent) {
       if (
-        emojiOpen &&
-        emojiContainerRef.current &&
-        !emojiContainerRef.current.contains(event.target as Node)
+        (emojiOpen || gifOpen) &&
+        pickerContainerRef.current &&
+        !pickerContainerRef.current.contains(event.target as Node)
       ) {
         setEmojiOpen(false);
+        setGifOpen(false);
       }
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setEmojiOpen(false);
-        setLightboxImage(null);
+        setGifOpen(false);
+        setLightboxMedia(null);
       }
     }
     document.addEventListener("mousedown", onDocPointerDown);
@@ -139,7 +174,43 @@ export function ChatPanel({
       document.removeEventListener("mousedown", onDocPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [emojiOpen, lightboxImage]);
+  }, [emojiOpen, gifOpen, lightboxMedia]);
+
+  useEffect(() => {
+    if (!gifOpen) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setGifLoading(true);
+      setGifError("");
+      try {
+        const res = await fetch(`/api/gifs?q=${encodeURIComponent(gifQuery.trim())}`, {
+          signal: controller.signal,
+        });
+        const data = (await res.json()) as {
+          configured?: boolean;
+          items?: GifResultItem[];
+          error?: string;
+        };
+        if (cancelled) return;
+        setGifConfigured(data.configured !== false);
+        setGifItems(Array.isArray(data.items) ? data.items : []);
+        if (data.error) setGifError(data.error);
+      } catch (cause) {
+        if (!cancelled && !(cause instanceof DOMException && cause.name === "AbortError")) {
+          setGifError("No se pudieron cargar los GIFs.");
+        }
+      } finally {
+        if (!cancelled) setGifLoading(false);
+      }
+    }, gifQuery.trim() ? 350 : 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [gifOpen, gifQuery]);
 
   useEffect(() => {
     return () => {
@@ -171,6 +242,7 @@ export function ChatPanel({
       blurTimerRef.current = null;
     }
     setEmojiOpen(false);
+    setGifOpen(false);
     inputRef.current?.blur();
     onInputFocusChange?.(false);
   }
@@ -193,6 +265,20 @@ export function ChatPanel({
       input.focus({ preventScroll: true });
       input.setSelectionRange(cursor, cursor);
     });
+  }
+
+  function sendGif(url: string) {
+    if (!isValidGifUrl(url)) {
+      setGifError("Pega un enlace HTTPS válido de GIF (terminado en .gif o de KLIPY/GIPHY).");
+      return;
+    }
+    onSend(text.trim(), replyingTo ?? undefined, null, url);
+    setText("");
+    setReplyingTo(null);
+    setGifOpen(false);
+    setDirectGifInput("");
+    setGifError("");
+    onTypingChange?.(false);
   }
 
   async function handleFileSelect(event: ChangeEvent<HTMLInputElement>) {
@@ -218,7 +304,10 @@ export function ChatPanel({
     setReplyingTo({
       id: message.id,
       userName: message.userId === currentUserId ? "Tú" : message.userName,
-      text: (message.text || (message.image ? "📷 Foto" : "")).slice(0, 140),
+      text: (
+        message.text ||
+        (message.gifUrl ? "🎞️ GIF" : message.image ? "📷 Foto" : "")
+      ).slice(0, 140),
     });
     inputRef.current?.focus({ preventScroll: true });
   }
@@ -236,29 +325,40 @@ export function ChatPanel({
     }, 1500);
   }
 
-  function downloadImage(dataUrl: string) {
+  async function downloadMedia(src: string) {
     try {
-      const match = /^data:image\/(webp|jpeg|png);base64,(.+)$/.exec(dataUrl);
-      if (!match) return;
-      const mime = `image/${match[1]}`;
-      const ext = match[1] === "jpeg" ? "jpg" : match[1];
-      const binary = window.atob(match[2]);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
+      const dataMatch = /^data:image\/(webp|jpeg|png);base64,(.+)$/.exec(src);
+      let blob: Blob;
+      let ext = "gif";
+
+      if (dataMatch) {
+        const mime = `image/${dataMatch[1]}`;
+        ext = dataMatch[1] === "jpeg" ? "jpg" : dataMatch[1];
+        const binary = window.atob(dataMatch[2]);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        blob = new Blob([bytes], { type: mime });
+      } else {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error("fetch failed");
+        blob = await res.blob();
+        if (blob.type.includes("webp")) ext = "webp";
+        else if (blob.type.includes("png")) ext = "png";
+        else if (blob.type.includes("jpeg")) ext = "jpg";
       }
-      const blob = new Blob([bytes], { type: mime });
+
       const blobUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = blobUrl;
-      link.download = `daftrave-foto-${Date.now()}.${ext}`;
+      link.download = `daftrave-${Date.now()}.${ext}`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
     } catch {
-      // Fallback for browsers that disallow programmatic blob downloads.
-      window.open(dataUrl, "_blank", "noopener,noreferrer");
+      window.open(src, "_blank", "noopener,noreferrer");
     }
   }
 
@@ -266,12 +366,13 @@ export function ChatPanel({
     event.preventDefault();
     const message = text.trim();
     if (!message && !pendingImage) return;
-    onSend(message, replyingTo ?? undefined, pendingImage);
+    onSend(message, replyingTo ?? undefined, pendingImage, null);
     setText("");
     setPendingImage(null);
     setImageError("");
     setReplyingTo(null);
     setEmojiOpen(false);
+    setGifOpen(false);
     onTypingChange?.(false);
   }
 
@@ -345,6 +446,8 @@ export function ChatPanel({
               const own = message.userId === currentUserId;
               const isSelected = replyingTo?.id === message.id;
               const isHighlighted = highlightedId === message.id;
+              const mediaSrc = message.gifUrl || message.image;
+
               return (
                 <div
                   key={message.id}
@@ -425,18 +528,18 @@ export function ChatPanel({
                           </span>
                         </button>
                       )}
-                      {message.image && (
+                      {mediaSrc && (
                         <button
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            setLightboxImage(message.image ?? null);
+                            setLightboxMedia(mediaSrc);
                           }}
                           className="mb-1.5 block overflow-hidden rounded-lg border border-white/10"
                         >
                           <img
-                            src={message.image}
-                            alt="Foto enviada en el chat"
+                            src={mediaSrc}
+                            alt={message.gifUrl ? "GIF enviado en el chat" : "Foto enviada en el chat"}
                             loading="lazy"
                             className="max-h-56 w-auto max-w-full rounded-lg object-contain"
                           />
@@ -538,7 +641,7 @@ export function ChatPanel({
           </p>
         )}
 
-        <div ref={emojiContainerRef} className="relative shrink-0 border-t border-[#1c2838]">
+        <div ref={pickerContainerRef} className="relative shrink-0 border-t border-[#1c2838]">
           {emojiOpen && (
             <div
               role="dialog"
@@ -569,6 +672,113 @@ export function ChatPanel({
             </div>
           )}
 
+          {gifOpen && (
+            <div
+              role="dialog"
+              aria-label="Buscar GIFs"
+              className="absolute bottom-full left-2 right-2 z-20 mb-2 flex max-h-72 flex-col overflow-hidden rounded-xl border border-[#263448] bg-[#0a1019] shadow-2xl"
+            >
+              {gifConfigured !== false ? (
+                <>
+                  <div className="flex items-center gap-2 border-b border-[#1c2838] p-2">
+                    <Search size={14} className="shrink-0 text-muted" />
+                    <input
+                      value={gifQuery}
+                      onChange={(event) => setGifQuery(event.target.value)}
+                      placeholder="Buscar GIF (anime, risa, wow…)"
+                      aria-label="Buscar GIF"
+                      className="min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-[#65748a] sm:text-xs"
+                    />
+                    {gifQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setGifQuery("")}
+                        aria-label="Limpiar búsqueda"
+                        className="text-muted hover:text-white"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex gap-1 overflow-x-auto border-b border-[#1c2838] px-2 py-1.5">
+                    {GIF_QUICK_TAGS.map((tag) => (
+                      <button
+                        key={tag.label}
+                        type="button"
+                        onClick={() => setGifQuery(tag.query)}
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-medium transition ${
+                          gifQuery.toLowerCase() === tag.query
+                            ? "bg-blue/25 text-blue-bright"
+                            : "bg-white/5 text-[#a2afc2] hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        {tag.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="scrollbar-thin min-h-[150px] flex-1 overflow-y-auto p-2">
+                    {gifLoading ? (
+                      <div className="grid h-36 place-items-center text-muted">
+                        <Loader2 size={18} className="animate-spin text-blue-bright" />
+                      </div>
+                    ) : gifError ? (
+                      <p className="py-8 text-center text-xs text-rose-300">{gifError}</p>
+                    ) : gifItems.length === 0 ? (
+                      <p className="py-8 text-center text-xs text-muted">
+                        No encontramos GIFs con esa búsqueda.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {gifItems.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => sendGif(item.url)}
+                            title={item.title}
+                            className="aspect-square overflow-hidden rounded-lg border border-white/5 bg-[#121a26] transition hover:border-blue-bright"
+                          >
+                            <img
+                              src={item.previewUrl}
+                              alt={item.title}
+                              loading="lazy"
+                              className="h-full w-full object-cover"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="p-3">
+                  <p className="text-xs font-semibold text-white">Buscador de GIFs</p>
+                  <p className="mt-1 text-[11px] leading-4 text-[#a2afc2]">
+                    Para buscar millones de GIFs gratis, crea una clave en{" "}
+                    <strong className="text-white">klipy.com</strong> y agrégala en Vercel como{" "}
+                    <code className="rounded bg-white/10 px-1 py-0.5 text-[10px]">KLIPY_API_KEY</code>.
+                  </p>
+                  <div className="mt-3 flex gap-1.5">
+                    <input
+                      type="url"
+                      value={directGifInput}
+                      onChange={(event) => setDirectGifInput(event.target.value)}
+                      placeholder="O pega un enlace .gif aquí…"
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-[#263448] bg-[#080d14] px-2.5 text-base text-white outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => sendGif(directGifInput)}
+                      className="h-9 shrink-0 rounded-lg bg-blue px-3 text-xs font-semibold text-white hover:bg-blue-bright"
+                    >
+                      Enviar
+                    </button>
+                  </div>
+                  {gifError && <p className="mt-2 text-[11px] text-rose-300">{gifError}</p>}
+                </div>
+              )}
+            </div>
+          )}
+
           <input
             ref={fileInputRef}
             type="file"
@@ -577,20 +787,40 @@ export function ChatPanel({
             className="hidden"
           />
 
-          <form onSubmit={submit} className="flex gap-1.5 p-2 sm:gap-2 sm:p-3">
+          <form onSubmit={submit} className="flex gap-1 p-2 sm:gap-1.5 sm:p-2.5">
             <button
               type="button"
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => setEmojiOpen((open) => !open)}
+              onClick={() => {
+                setGifOpen(false);
+                setEmojiOpen((open) => !open);
+              }}
               aria-label="Insertar emoji"
               aria-expanded={emojiOpen}
-              className={`grid h-10 w-9 shrink-0 place-items-center rounded-lg border transition sm:w-10 ${
+              className={`grid h-10 w-8 shrink-0 place-items-center rounded-lg border transition sm:w-9 ${
                 emojiOpen
                   ? "border-blue/70 bg-blue/15 text-blue-bright"
                   : "border-[#263448] bg-[#080d14] text-muted hover:border-blue/50 hover:text-white"
               }`}
             >
-              <Smile size={17} />
+              <Smile size={16} />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setEmojiOpen(false);
+                setGifOpen((open) => !open);
+              }}
+              aria-label="Buscar GIF"
+              aria-expanded={gifOpen}
+              className={`grid h-10 shrink-0 place-items-center rounded-lg border px-1.5 text-[10px] font-bold tracking-tight transition sm:px-2 ${
+                gifOpen
+                  ? "border-blue/70 bg-blue/15 text-blue-bright"
+                  : "border-[#263448] bg-[#080d14] text-muted hover:border-blue/50 hover:text-white"
+              }`}
+            >
+              GIF
             </button>
             <button
               type="button"
@@ -599,9 +829,9 @@ export function ChatPanel({
               onClick={() => fileInputRef.current?.click()}
               aria-label="Enviar foto"
               title="Enviar foto"
-              className="grid h-10 w-9 shrink-0 place-items-center rounded-lg border border-[#263448] bg-[#080d14] text-muted transition hover:border-blue/50 hover:text-white disabled:opacity-40 sm:w-10"
+              className="grid h-10 w-8 shrink-0 place-items-center rounded-lg border border-[#263448] bg-[#080d14] text-muted transition hover:border-blue/50 hover:text-white disabled:opacity-40 sm:w-9"
             >
-              <ImagePlus size={17} />
+              <ImagePlus size={16} />
             </button>
             <input
               ref={inputRef}
@@ -616,30 +846,30 @@ export function ChatPanel({
                   : replyingTo
                     ? `Responder a ${replyingTo.userName}…`
                     : pendingImage
-                      ? "Añade un comentario (opcional)…"
-                      : "Escribe un mensaje…"
+                      ? "Comentario (opcional)…"
+                      : "Mensaje…"
               }
               aria-label="Mensaje"
-              className="h-10 min-w-0 flex-1 rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base text-white outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
+              className="h-10 min-w-0 flex-1 rounded-lg border border-[#263448] bg-[#080d14] px-2.5 text-base text-white outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
             />
             <button
               type="submit"
               onMouseDown={(event) => event.preventDefault()}
               disabled={!canSend}
               aria-label="Enviar mensaje"
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-blue text-white transition hover:bg-blue-bright disabled:cursor-not-allowed disabled:opacity-40"
+              className="grid h-10 w-9 shrink-0 place-items-center rounded-lg bg-blue text-white transition hover:bg-blue-bright disabled:cursor-not-allowed disabled:opacity-40 sm:w-10"
             >
-              <Send size={16} />
+              <Send size={15} />
             </button>
           </form>
         </div>
       </aside>
 
-      {lightboxImage && (
+      {lightboxMedia && (
         <div
           role="dialog"
-          aria-label="Foto ampliada"
-          onClick={() => setLightboxImage(null)}
+          aria-label="Imagen ampliada"
+          onClick={() => setLightboxMedia(null)}
           className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/90 p-4 backdrop-blur-sm"
         >
           <div className="fixed right-4 top-4 flex items-center gap-2">
@@ -647,16 +877,16 @@ export function ChatPanel({
               type="button"
               onClick={(event) => {
                 event.stopPropagation();
-                downloadImage(lightboxImage);
+                void downloadMedia(lightboxMedia);
               }}
-              aria-label="Descargar foto"
+              aria-label="Descargar"
               className="inline-flex h-10 items-center gap-2 rounded-full bg-blue px-4 text-xs font-semibold text-white shadow-lg transition hover:bg-blue-bright"
             >
               <Download size={16} /> Descargar
             </button>
             <button
               type="button"
-              onClick={() => setLightboxImage(null)}
+              onClick={() => setLightboxMedia(null)}
               aria-label="Cerrar imagen"
               className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"
             >
@@ -664,8 +894,8 @@ export function ChatPanel({
             </button>
           </div>
           <img
-            src={lightboxImage}
-            alt="Foto del chat ampliada"
+            src={lightboxMedia}
+            alt="Imagen del chat ampliada"
             onClick={(event) => event.stopPropagation()}
             className="max-h-[80vh] max-w-[92vw] rounded-xl border border-white/10 object-contain shadow-2xl"
           />

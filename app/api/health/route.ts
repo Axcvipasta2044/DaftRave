@@ -9,6 +9,9 @@ export async function GET(request: NextRequest) {
   const apiKey = getAblyApiKey();
   const ablyConfigured = Boolean(apiKey);
   const signingSecretConfigured = Boolean(getSigningSecret());
+  const gifsConfigured = Boolean(
+    process.env.KLIPY_API_KEY?.trim() || process.env.GIPHY_API_KEY?.trim(),
+  );
   const checkAbly = request.nextUrl.searchParams.get("check") === "ably";
 
   let ablyReachable: boolean | undefined;
@@ -43,6 +46,7 @@ export async function GET(request: NextRequest) {
       configured: {
         ably: ablyConfigured,
         roomSigningSecret: signingSecretConfigured,
+        gifs: gifsConfigured,
       },
       ...(checkAbly ? { ablyCheck: { ok: Boolean(ablyReachable), error: ablyError } } : {}),
     },

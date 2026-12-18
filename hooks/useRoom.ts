@@ -15,6 +15,7 @@ import {
   MAX_AVATAR_DATA_URL_LENGTH,
   MAX_CHAT_IMAGE_DATA_URL_LENGTH,
 } from "@/lib/media/compressImage";
+import { isValidGifUrl } from "@/lib/media/gifs";
 import {
   cacheRoom,
   clearCachedRoom,
@@ -40,6 +41,7 @@ interface QueuedChatPayload {
   userName: string;
   text: string;
   image?: string;
+  gifUrl?: string;
   timestamp: number;
   replyTo?: ChatReply;
 }
@@ -178,11 +180,12 @@ function sanitizeMessages(messages: ChatMessage[]): ChatMessage[] {
         typeof message.text === "string" &&
         typeof message.timestamp === "number",
     )
-    .map(({ pending: _pending, replyTo, image, userAvatar, kind, ...message }) => {
+    .map(({ pending: _pending, replyTo, image, gifUrl, userAvatar, kind, ...message }) => {
       const cleanReply = sanitizeReply(replyTo);
       const cleanImage = isValidImageDataUrl(image, MAX_CHAT_IMAGE_DATA_URL_LENGTH)
         ? image
         : undefined;
+      const cleanGifUrl = isValidGifUrl(gifUrl) ? gifUrl.trim() : undefined;
       const cleanAvatar = isValidImageDataUrl(userAvatar, MAX_AVATAR_DATA_URL_LENGTH)
         ? userAvatar
         : undefined;
@@ -191,6 +194,7 @@ function sanitizeMessages(messages: ChatMessage[]): ChatMessage[] {
         ...(kind === "system" ? { kind: "system" as const } : {}),
         ...(cleanAvatar ? { userAvatar: cleanAvatar } : {}),
         ...(cleanImage ? { image: cleanImage } : {}),
+        ...(cleanGifUrl ? { gifUrl: cleanGifUrl } : {}),
         ...(cleanReply ? { replyTo: cleanReply } : {}),
       };
     })
@@ -792,7 +796,8 @@ export function useRoom(
         const cleanImage = isValidImageDataUrl(data.image, MAX_CHAT_IMAGE_DATA_URL_LENGTH)
           ? data.image
           : undefined;
-        if ((!cleanText && !cleanImage) || cleanText.length > 500) return;
+        const cleanGifUrl = isValidGifUrl(data.gifUrl) ? data.gifUrl.trim() : undefined;
+        if ((!cleanText && !cleanImage && !cleanGifUrl) || cleanText.length > 500) return;
 
         const senderId = message.clientId ?? "";
         if (senderId) clearTypingUser(senderId);
@@ -822,6 +827,7 @@ export function useRoom(
           ...(sender.avatar ? { userAvatar: sender.avatar } : {}),
           text: cleanText,
           ...(cleanImage ? { image: cleanImage } : {}),
+          ...(cleanGifUrl ? { gifUrl: cleanGifUrl } : {}),
           timestamp: typeof data.timestamp === "number" ? data.timestamp : Date.now(),
           ...(replyTo ? { replyTo } : {}),
           pending: false,
@@ -1191,12 +1197,13 @@ export function useRoom(
   }, []);
 
   const sendMessage = useCallback(
-    (text: string, replyTo?: ChatReply, image?: string | null) => {
+    (text: string, replyTo?: ChatReply, image?: string | null, gifUrl?: string | null) => {
       const trimmed = text.trim();
       const validImage = isValidImageDataUrl(image, MAX_CHAT_IMAGE_DATA_URL_LENGTH)
         ? image
         : undefined;
-      if ((!trimmed && !validImage) || trimmed.length > 500) return;
+      const validGifUrl = isValidGifUrl(gifUrl) ? gifUrl.trim() : undefined;
+      if ((!trimmed && !validImage && !validGifUrl) || trimmed.length > 500) return;
 
       notifyTyping(false);
 
@@ -1207,6 +1214,7 @@ export function useRoom(
         userName: displayNameRef.current,
         text: trimmed,
         ...(validImage ? { image: validImage } : {}),
+        ...(validGifUrl ? { gifUrl: validGifUrl } : {}),
         timestamp: Date.now(),
         ...(cleanReply ? { replyTo: cleanReply } : {}),
       };
@@ -1219,6 +1227,7 @@ export function useRoom(
           ...(avatarRef.current ? { userAvatar: avatarRef.current } : {}),
           text: payload.text,
           ...(validImage ? { image: validImage } : {}),
+          ...(validGifUrl ? { gifUrl: validGifUrl } : {}),
           timestamp: payload.timestamp,
           ...(cleanReply ? { replyTo: cleanReply } : {}),
           pending: true,
