@@ -131,7 +131,22 @@ export function cacheRoom(
     try {
       window.sessionStorage.setItem(`daftrave-room:${snapshot.roomId}`, JSON.stringify(session));
     } catch {
-      // Ignore storage quota or private-mode failures.
+      // If chat photos exceed sessionStorage quota, persist session without message image blobs.
+      try {
+        const lightSession: RoomSession = {
+          ...session,
+          snapshot: {
+            ...cleanSnapshot,
+            messages: cleanSnapshot.messages.map(({ image: _img, userAvatar: _av, ...m }) => m),
+          },
+        };
+        window.sessionStorage.setItem(
+          `daftrave-room:${snapshot.roomId}`,
+          JSON.stringify(lightSession),
+        );
+      } catch {
+        // Ignore private-mode storage failures.
+      }
     }
   }
   return session;

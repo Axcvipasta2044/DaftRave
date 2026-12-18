@@ -1,7 +1,8 @@
 "use client";
 
-import { Crown, Shield, ShieldOff, Users, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Camera, Crown, Shield, ShieldOff, Users, X } from "lucide-react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import { compressAvatarFile } from "@/lib/media/compressImage";
 import type { RoomUser } from "@/types";
 
 interface UserListProps {
@@ -10,6 +11,7 @@ interface UserListProps {
   isAdmin: boolean;
   onTransferAdmin: (targetUserId: string) => void;
   onToggleSubAdmin: (targetUserId: string, enabled: boolean) => void;
+  onUpdateAvatar?: (avatar: string | null) => void;
 }
 
 export function UserList({
@@ -18,14 +20,30 @@ export function UserList({
   isAdmin,
   onTransferAdmin,
   onToggleSubAdmin,
+  onUpdateAvatar,
 }: UserListProps) {
   const [confirmingAdminId, setConfirmingAdminId] = useState<string | null>(null);
+  const [avatarError, setAvatarError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!confirmingAdminId) return;
     const timer = window.setTimeout(() => setConfirmingAdminId(null), 4000);
     return () => window.clearTimeout(timer);
   }, [confirmingAdminId]);
+
+  async function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !onUpdateAvatar) return;
+    try {
+      setAvatarError("");
+      const compressed = await compressAvatarFile(file);
+      onUpdateAvatar(compressed);
+    } catch (cause) {
+      setAvatarError(cause instanceof Error ? cause.message : "No se pudo actualizar tu foto.");
+    }
+  }
 
   return (
     <section className="panel p-4">
@@ -34,6 +52,15 @@ export function UserList({
         <h2 className="text-sm font-semibold">En la sala</h2>
         <span className="ml-auto text-xs text-muted">{users.length}</span>
       </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleAvatarChange}
+        className="hidden"
+      />
+
       <div className="flex flex-wrap gap-2">
         {users.map((user) => {
           const isSelf = user.id === currentUserId;
@@ -46,13 +73,45 @@ export function UserList({
               key={user.id}
               className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#263448] bg-[#0a0f16] py-1.5 pl-1.5 pr-3"
             >
-              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-blue/15 text-[11px] font-semibold text-blue-bright">
-                {user.name.slice(0, 1).toUpperCase()}
-              </span>
+              {isSelf && onUpdateAvatar ? (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Cambiar tu foto de perfil"
+                  aria-label="Cambiar tu foto de perfil"
+                  className="group relative grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-full bg-blue/15 text-[11px] font-semibold text-blue-bright"
+                >
+                  {user.avatar ? (
+                    <img src={user.avatar} alt={user.name} className="h-full w-full object-cover" />
+                  ) : (
+                    user.name.slice(0, 1).toUpperCase()
+                  )}
+                  <span className="absolute inset-0 grid place-items-center bg-black/55 text-white opacity-0 transition group-hover:opacity-100">
+                    <Camera size={11} />
+                  </span>
+                </button>
+              ) : (
+                <span className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-full bg-blue/15 text-[11px] font-semibold text-blue-bright">
+                  {user.avatar ? (
+                    <img src={user.avatar} alt={user.name} className="h-full w-full object-cover" />
+                  ) : (
+                    user.name.slice(0, 1).toUpperCase()
+                  )}
+                </span>
+              )}
               <span className="text-xs text-[#dce4ef]">
                 {user.name}
                 {isSelf && <span className="ml-1 text-[10px] text-muted">(Tú)</span>}
               </span>
+              {isSelf && onUpdateAvatar && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#263448] px-2 py-0.5 text-[10px] text-[#a2afc2] transition hover:border-blue/60 hover:text-white"
+                >
+                  <Camera size={10} /> {user.avatar ? "Cambiar foto" : "Poner foto"}
+                </button>
+              )}
               {user.isHost && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-300/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
                   <Crown size={11} /> Admin
@@ -120,6 +179,11 @@ export function UserList({
           );
         })}
       </div>
+      {avatarError && (
+        <p role="alert" className="mt-2 text-xs text-rose-300">
+          {avatarError}
+        </p>
+      )}
       <p className="mt-2.5 text-[10px] text-muted">
         Admin gestiona roles y sala · Sub-admin puede reproducir, saltar y quitar videos.
       </p>

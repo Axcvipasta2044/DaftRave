@@ -65,6 +65,7 @@ export default function RoomPage() {
     fatalError,
     notice,
     sync,
+    typingUsers,
     sendAction,
     addVideo,
     selectVideo,
@@ -75,6 +76,8 @@ export default function RoomPage() {
     playNextVideo,
     moveVideo,
     sendMessage,
+    notifyTyping,
+    updateAvatar,
     requestSync,
     reconnect,
     leaveRoom,
@@ -320,8 +323,10 @@ export default function RoomPage() {
               messages={room.messages}
               currentUserId={userId}
               connectionStatus={connectionStatus}
+              typingUsers={typingUsers}
               compact={keyboardOpen}
               onInputFocusChange={setChatFocused}
+              onTypingChange={notifyTyping}
               onSend={sendMessage}
             />
           </div>
@@ -345,6 +350,7 @@ export default function RoomPage() {
             isAdmin={isAdmin}
             onTransferAdmin={transferHost}
             onToggleSubAdmin={setSubAdmin}
+            onUpdateAvatar={updateAvatar}
           />
         </div>
       </div>

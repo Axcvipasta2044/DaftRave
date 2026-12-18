@@ -1,18 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Link2, Puzzle, Radio, Tv, Users, Youtube } from "lucide-react";
-import { FormEvent, useEffect, useState } from "react";
+import { ArrowRight, Camera, Link2, Puzzle, Radio, Tv, Users, X, Youtube } from "lucide-react";
+import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
+import {
+  compressAvatarFile,
+  isValidImageDataUrl,
+  MAX_AVATAR_DATA_URL_LENGTH,
+} from "@/lib/media/compressImage";
 import { cacheRoom } from "@/lib/realtime/client";
 import { extractYouTubeId } from "@/lib/youtube";
 import type { RoomPlatform, RoomSnapshot } from "@/types";
 
 export default function HomePage() {
   const router = useRouter();
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [platform, setPlatform] = useState<RoomPlatform>("youtube");
   const [displayName, setDisplayName] = useState("");
+  const [avatar, setAvatar] = useState<string | null>(null);
   const [videoLink, setVideoLink] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [error, setError] = useState("");
@@ -21,7 +28,30 @@ export default function HomePage() {
   useEffect(() => {
     const savedName = window.localStorage.getItem("daftrave-name")?.trim();
     if (savedName) setDisplayName(savedName.slice(0, 24));
+    const savedAvatar = window.localStorage.getItem("daftrave-avatar");
+    if (isValidImageDataUrl(savedAvatar, MAX_AVATAR_DATA_URL_LENGTH)) {
+      setAvatar(savedAvatar);
+    }
   }, []);
+
+  async function handleAvatarSelect(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const compressed = await compressAvatarFile(file);
+      setAvatar(compressed);
+      window.localStorage.setItem("daftrave-avatar", compressed);
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo procesar tu foto de perfil.");
+    }
+  }
+
+  function clearAvatar() {
+    setAvatar(null);
+    window.localStorage.removeItem("daftrave-avatar");
+  }
 
   function getDisplayName(): string | null {
     const name = displayName.trim();
@@ -75,12 +105,13 @@ export default function HomePage() {
         throw new Error(result.error || "No se pudo crear la sala.");
       }
 
-      const user = { id: result.hostId, name, isHost: true };
+      const user = { id: result.hostId, name, avatar, isHost: true, isSubAdmin: false };
       const snapshot: RoomSnapshot = {
         roomId: result.roomId,
         name: `Sala de ${name}`,
         platform,
         hostId: result.hostId,
+        subAdminIds: [],
         users: [user],
         messages: [],
         playlist: [],
@@ -166,7 +197,7 @@ export default function HomePage() {
         <div className="panel mx-auto w-full min-w-0 max-w-[440px] p-5 sm:p-8">
           <h2 className="text-lg font-semibold">Empieza a ver juntos</h2>
           <p className="mt-1 text-sm text-muted">
-            Elige plataforma, tu nombre y el enlace para iniciar la sala.
+            Elige plataforma, tu perfil y el enlace para iniciar la sala.
           </p>
 
           <div
@@ -212,18 +243,53 @@ export default function HomePage() {
             </button>
           </div>
 
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleAvatarSelect}
+            className="hidden"
+          />
+
           <form onSubmit={createRoom}>
             <label className="mt-5 block text-xs font-medium text-[#cbd6e5]" htmlFor="display-name">
-              Tu nombre
+              Tu nombre y foto (opcional)
             </label>
-            <input
-              id="display-name"
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-              maxLength={24}
-              placeholder="¿Cómo te llamas?"
-              className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
-            />
+            <div className="mt-2 flex items-center gap-2.5">
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  title="Elegir foto de perfil"
+                  aria-label="Elegir foto de perfil"
+                  className="grid h-11 w-11 place-items-center overflow-hidden rounded-full border border-[#263448] bg-[#080d14] text-muted transition hover:border-blue/70 hover:text-white"
+                >
+                  {avatar ? (
+                    <img src={avatar} alt="Tu foto" className="h-full w-full object-cover" />
+                  ) : (
+                    <Camera size={17} />
+                  )}
+                </button>
+                {avatar && (
+                  <button
+                    type="button"
+                    onClick={clearAvatar}
+                    aria-label="Quitar foto de perfil"
+                    className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full border border-[#263448] bg-[#0b1018] text-muted hover:text-white"
+                  >
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
+              <input
+                id="display-name"
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+                maxLength={24}
+                placeholder="¿Cómo te llamas?"
+                className="h-11 min-w-0 flex-1 rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
+              />
+            </div>
             <label className="mt-4 block text-xs font-medium text-[#cbd6e5]" htmlFor="start-video">
               {isCrunchyroll ? "Episodio de Crunchyroll" : "Video para empezar"}
             </label>

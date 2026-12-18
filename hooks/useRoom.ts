@@ -9,6 +9,12 @@ import type {
   RealtimeChannel,
 } from "@ably/pubsub-device";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
+import {
+  isValidImageDataUrl,
+  MAX_AVATAR_DATA_URL_LENGTH,
+  MAX_CHAT_IMAGE_DATA_URL_LENGTH,
+} from "@/lib/media/compressImage";
 import {
   cacheRoom,
   clearCachedRoom,
@@ -16,7 +22,6 @@ import {
   createRealtimeClient,
   takeCachedRoom,
 } from "@/lib/realtime/client";
-import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
 import { isGuestClientId, isHostClientId, isValidRoomId } from "@/lib/room-validation";
 import type {
   ChatMessage,
@@ -28,13 +33,20 @@ import type {
 } from "@/types";
 
 const HOST_DISCONNECTED_NOTICE = "El anfitrión se desconectó de la sala.";
+const MAX_SNAPSHOT_WIRE_BYTES = 48000;
 
 interface QueuedChatPayload {
   id: string;
   userName: string;
   text: string;
+  image?: string;
   timestamp: number;
   replyTo?: ChatReply;
+}
+
+export interface TypingUser {
+  id: string;
+  name: string;
 }
 
 function isVideoId(value: unknown): value is string {
@@ -86,18 +98,32 @@ function sanitizeReply(value: unknown): ChatReply | undefined {
   };
 }
 
+function readStoredAvatar(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem("daftrave-avatar");
+    return isValidImageDataUrl(raw, MAX_AVATAR_DATA_URL_LENGTH) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 function presenceUser(
   member: PresenceMessage,
   hostId: string | null,
   subAdminIds: string[] = [],
 ): RoomUser {
-  const data = member.data as { name?: unknown } | null;
+  const data = member.data as { name?: unknown; avatar?: unknown } | null;
+  const avatar = isValidImageDataUrl(data?.avatar, MAX_AVATAR_DATA_URL_LENGTH)
+    ? data.avatar
+    : null;
   return {
     id: member.clientId,
     name:
       typeof data?.name === "string" && data.name.trim()
         ? data.name.trim().slice(0, 24)
         : "Invitado",
+    avatar,
     isHost: member.clientId === hostId,
     isSubAdmin: member.clientId !== hostId && subAdminIds.includes(member.clientId),
   };
@@ -123,7 +149,8 @@ function isValidSnapshot(
   if (
     candidate.crunchyrollUrl !== undefined &&
     candidate.crunchyrollUrl !== null &&
-    (typeof candidate.crunchyrollUrl !== "string" || !normalizeCrunchyrollUrl(candidate.crunchyrollUrl))
+    (typeof candidate.crunchyrollUrl !== "string" ||
+      !normalizeCrunchyrollUrl(candidate.crunchyrollUrl))
   ) {
     return false;
   }
@@ -151,11 +178,62 @@ function sanitizeMessages(messages: ChatMessage[]): ChatMessage[] {
         typeof message.text === "string" &&
         typeof message.timestamp === "number",
     )
-    .map(({ pending: _pending, replyTo, ...message }) => {
+    .map(({ pending: _pending, replyTo, image, userAvatar, kind, ...message }) => {
       const cleanReply = sanitizeReply(replyTo);
-      return cleanReply ? { ...message, replyTo: cleanReply } : message;
+      const cleanImage = isValidImageDataUrl(image, MAX_CHAT_IMAGE_DATA_URL_LENGTH)
+        ? image
+        : undefined;
+      const cleanAvatar = isValidImageDataUrl(userAvatar, MAX_AVATAR_DATA_URL_LENGTH)
+        ? userAvatar
+        : undefined;
+      return {
+        ...message,
+        ...(kind === "system" ? { kind: "system" as const } : {}),
+        ...(cleanAvatar ? { userAvatar: cleanAvatar } : {}),
+        ...(cleanImage ? { image: cleanImage } : {}),
+        ...(cleanReply ? { replyTo: cleanReply } : {}),
+      };
     })
     .slice(-100);
+}
+
+function buildWireSnapshot(current: RoomSnapshot, accurateTime: number): RoomSnapshot {
+  const cleanMessages = sanitizeMessages(current.messages);
+  const cleanUsers = current.users.map(({ avatar, ...user }) => ({
+    ...user,
+    ...(isValidImageDataUrl(avatar, MAX_AVATAR_DATA_URL_LENGTH) ? { avatar } : {}),
+  }));
+
+  const snapshot: RoomSnapshot = {
+    ...current,
+    currentTime: accurateTime,
+    users: cleanUsers,
+    messages: cleanMessages,
+  };
+
+  // Ensure the Ably room:state payload always stays safely below Ably's 64 KB limit.
+  if (JSON.stringify(snapshot).length > MAX_SNAPSHOT_WIRE_BYTES) {
+    const trimmedMessages = cleanMessages.map((msg) => ({ ...msg }));
+    for (let i = 0; i < trimmedMessages.length; i += 1) {
+      if (trimmedMessages[i].image) {
+        trimmedMessages[i] = {
+          ...trimmedMessages[i],
+          image: undefined,
+          text: trimmedMessages[i].text || "[Foto]",
+        };
+        if (JSON.stringify({ ...snapshot, messages: trimmedMessages }).length <= MAX_SNAPSHOT_WIRE_BYTES) {
+          break;
+        }
+      }
+    }
+    snapshot.messages = trimmedMessages;
+  }
+
+  if (JSON.stringify(snapshot).length > MAX_SNAPSHOT_WIRE_BYTES) {
+    snapshot.messages = snapshot.messages.map(({ userAvatar: _a, ...msg }) => msg);
+  }
+
+  return snapshot;
 }
 
 function describeConnectionReason(reason?: ErrorInfo | null): {
@@ -208,12 +286,14 @@ export function useRoom(
   const [fatalError, setFatalError] = useState("");
   const [notice, setNotice] = useState("");
   const [sync, setSync] = useState<PlaybackSync | null>(null);
+  const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
   const [attemptNonce, setAttemptNonce] = useState(0);
 
   const roomRef = useRef<RoomSnapshot | null>(null);
   const userIdRef = useRef("");
   const hostCredentialRef = useRef<string | null>(null);
   const displayNameRef = useRef(displayName ?? "Invitado");
+  const avatarRef = useRef<string | null>(null);
   const getLiveTimeRef = useRef(getLiveTime);
   const lastPlaybackUpdateAtRef = useRef(Date.now());
   const clientRef = useRef<PubSubClient | null>(null);
@@ -221,6 +301,10 @@ export function useRoom(
   const presenceUsersRef = useRef(new Map<string, RoomUser>());
   const waitingForSnapshotRef = useRef<(() => void) | null>(null);
   const outboxRef = useRef<QueuedChatPayload[]>([]);
+  const typingTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const lastTypingSentAtRef = useRef(0);
+  const stopTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSystemEventAtRef = useRef(new Map<string, number>());
 
   getLiveTimeRef.current = getLiveTime;
   if (displayName) displayNameRef.current = displayName;
@@ -230,6 +314,32 @@ export function useRoom(
     setRoom(next);
     cacheRoom(next, userIdRef.current, hostCredentialRef.current);
   }, []);
+
+  const appendSystemMessage = useCallback(
+    (text: string, dedupeKey?: string) => {
+      const current = roomRef.current;
+      if (!current) return;
+      const now = Date.now();
+      if (dedupeKey) {
+        const lastAt = lastSystemEventAtRef.current.get(dedupeKey) ?? 0;
+        if (now - lastAt < 3500) return;
+        lastSystemEventAtRef.current.set(dedupeKey, now);
+      }
+      const sysMessage: ChatMessage = {
+        id: `sys-${now}-${Math.random().toString(36).slice(2, 7)}`,
+        userId: "system",
+        userName: "Sistema",
+        text,
+        kind: "system",
+        timestamp: now,
+      };
+      updateRoom({
+        ...current,
+        messages: [...current.messages, sysMessage].slice(-100),
+      });
+    },
+    [updateRoom],
+  );
 
   const publish = useCallback(async (eventName: string, data: Record<string, unknown>) => {
     const channel = channelRef.current;
@@ -285,9 +395,11 @@ export function useRoom(
       "Invitado"
     ).slice(0, 24);
     displayNameRef.current = activeName;
+    avatarRef.current = readStoredAvatar();
 
     let disposed = false;
     let hasConnectedOnce = false;
+    let presenceInitialized = false;
     let client: PubSubClient | null = null;
     let channel: RealtimeChannel | null = null;
     let snapshotTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -301,6 +413,7 @@ export function useRoom(
     setUserId(sessionUserId);
     setFatalError("");
     setNotice("");
+    setTypingUsers([]);
     setConnectionStatus("connecting");
 
     if (cached) {
@@ -319,6 +432,34 @@ export function useRoom(
       snapshotInterval = null;
     }
 
+    function clearTypingUser(targetId: string) {
+      const existingTimer = typingTimersRef.current.get(targetId);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        typingTimersRef.current.delete(targetId);
+      }
+      setTypingUsers((prev) => prev.filter((item) => item.id !== targetId));
+    }
+
+    function markUserTyping(targetId: string, targetName: string) {
+      const existingTimer = typingTimersRef.current.get(targetId);
+      if (existingTimer) clearTimeout(existingTimer);
+
+      setTypingUsers((prev) => {
+        const exists = prev.some((item) => item.id === targetId);
+        if (exists) {
+          return prev.map((item) => (item.id === targetId ? { id: targetId, name: targetName } : item));
+        }
+        return [...prev, { id: targetId, name: targetName }];
+      });
+
+      const timer = setTimeout(() => {
+        typingTimersRef.current.delete(targetId);
+        setTypingUsers((prev) => prev.filter((item) => item.id !== targetId));
+      }, 4000);
+      typingTimersRef.current.set(targetId, timer);
+    }
+
     function updatePresenceUsers() {
       const current = roomRef.current;
       if (!current) return;
@@ -328,6 +469,7 @@ export function useRoom(
         usersMap.set(sessionUserId, {
           id: sessionUserId,
           name: activeName,
+          avatar: avatarRef.current,
           isHost: sessionUserId === current.hostId,
           isSubAdmin: sessionUserId !== current.hostId && subAdmins.includes(sessionUserId),
         });
@@ -389,16 +531,18 @@ export function useRoom(
     async function syncPresence() {
       if (!channel || disposed) return;
       try {
-        await channel.presence.enter({ name: activeName });
+        const presencePayload: Record<string, string> = { name: activeName };
+        if (avatarRef.current) presencePayload.avatar = avatarRef.current;
+        await channel.presence.enter(presencePayload);
         if (disposed) return;
         const members = await channel.presence.get();
         if (disposed) return;
+        const hostId = roomRef.current?.hostId ?? cached?.snapshot.hostId ?? null;
+        const subAdmins = roomRef.current?.subAdminIds ?? [];
         presenceUsersRef.current = new Map(
-          members.map((member) => [
-            member.clientId,
-            presenceUser(member, roomRef.current?.hostId ?? cached?.snapshot.hostId ?? null),
-          ]),
+          members.map((member) => [member.clientId, presenceUser(member, hostId, subAdmins)]),
         );
+        presenceInitialized = true;
         updatePresenceUsers();
       } catch {
         // Presence is best-effort on unstable networks; never block chat or playback sync.
@@ -424,11 +568,7 @@ export function useRoom(
         await publish("room:state", {
           targetId: data.requesterId,
           sentAt: now,
-          snapshot: {
-            ...current,
-            messages: sanitizeMessages(current.messages),
-            currentTime: accurateTime,
-          },
+          snapshot: buildWireSnapshot(current, accurateTime),
         });
         return;
       }
@@ -458,6 +598,26 @@ export function useRoom(
       }
 
       if (!current) return;
+
+      if (message.name === "chat:typing") {
+        const senderId = message.clientId ?? "";
+        if (!senderId || senderId === sessionUserId) return;
+        const isTyping = data.isTyping === true;
+        if (!isTyping) {
+          clearTypingUser(senderId);
+          return;
+        }
+        const knownUser =
+          presenceUsersRef.current.get(senderId) ??
+          current.users.find((user) => user.id === senderId);
+        const senderName =
+          knownUser?.name ||
+          (typeof data.userName === "string" && data.userName.trim()
+            ? data.userName.trim().slice(0, 24)
+            : "Alguien");
+        markUserTyping(senderId, senderName);
+        return;
+      }
 
       if (message.name === "host:transfer") {
         const targetUserId = typeof data.targetUserId === "string" ? data.targetUserId : "";
@@ -628,8 +788,15 @@ export function useRoom(
           videoId: data.videoId,
         });
       } else if (message.name === "chat:send") {
-        if (typeof data.text !== "string" || !data.text.trim() || data.text.length > 500) return;
+        const cleanText = typeof data.text === "string" ? data.text.trim() : "";
+        const cleanImage = isValidImageDataUrl(data.image, MAX_CHAT_IMAGE_DATA_URL_LENGTH)
+          ? data.image
+          : undefined;
+        if ((!cleanText && !cleanImage) || cleanText.length > 500) return;
+
         const senderId = message.clientId ?? "";
+        if (senderId) clearTypingUser(senderId);
+
         const sender =
           presenceUsersRef.current.get(senderId) ??
           current.users.find((user) => user.id === senderId) ??
@@ -640,6 +807,7 @@ export function useRoom(
                   typeof data.userName === "string" && data.userName.trim()
                     ? data.userName.trim().slice(0, 24)
                     : "Invitado",
+                avatar: null,
                 isHost: senderId === current.hostId,
               }
             : null);
@@ -651,7 +819,9 @@ export function useRoom(
           id: messageId,
           userId: sender.id,
           userName: sender.name,
-          text: data.text.trim(),
+          ...(sender.avatar ? { userAvatar: sender.avatar } : {}),
+          text: cleanText,
+          ...(cleanImage ? { image: cleanImage } : {}),
           timestamp: typeof data.timestamp === "number" ? data.timestamp : Date.now(),
           ...(replyTo ? { replyTo } : {}),
           pending: false,
@@ -798,21 +968,40 @@ export function useRoom(
         void channel.presence
           .subscribe((member) => {
             const current = roomRef.current;
+            const existing = presenceUsersRef.current.get(member.clientId);
+            const fallbackUser = current?.users.find((u) => u.id === member.clientId);
+            const memberInfo = presenceUser(
+              member,
+              current?.hostId ?? null,
+              current?.subAdminIds ?? [],
+            );
+
             if (member.action === "leave" || member.action === "absent") {
+              const leavingName = existing?.name || fallbackUser?.name || memberInfo.name;
               presenceUsersRef.current.delete(member.clientId);
+              clearTypingUser(member.clientId);
               if (member.clientId === current?.hostId && sessionUserId !== current.hostId) {
                 setNotice(HOST_DISCONNECTED_NOTICE);
               }
+              updatePresenceUsers();
+              if (member.clientId !== sessionUserId && presenceInitialized) {
+                appendSystemMessage(`${leavingName} salió de la sala`, `leave:${member.clientId}`);
+              }
             } else {
-              presenceUsersRef.current.set(
-                member.clientId,
-                presenceUser(member, current?.hostId ?? null),
-              );
+              const isNewArrival =
+                member.action === "enter" &&
+                !existing &&
+                member.clientId !== sessionUserId &&
+                presenceInitialized;
+              presenceUsersRef.current.set(member.clientId, memberInfo);
               if (member.clientId === current?.hostId && sessionUserId !== current.hostId) {
                 setNotice((previous) => (previous === HOST_DISCONNECTED_NOTICE ? "" : previous));
               }
+              updatePresenceUsers();
+              if (isNewArrival) {
+                appendSystemMessage(`${memberInfo.name} entró a la sala`, `enter:${member.clientId}`);
+              }
             }
-            updatePresenceUsers();
           })
           .catch(() => undefined);
 
@@ -856,6 +1045,9 @@ export function useRoom(
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       clearSnapshotTimers();
+      for (const timer of typingTimersRef.current.values()) clearTimeout(timer);
+      typingTimersRef.current.clear();
+      if (stopTypingTimerRef.current) clearTimeout(stopTypingTimerRef.current);
       waitingForSnapshotRef.current = null;
       if (channel) {
         channel.presence.leave().catch(() => undefined);
@@ -866,7 +1058,7 @@ export function useRoom(
       if (clientRef.current === client) clientRef.current = null;
       if (channelRef.current === channel) channelRef.current = null;
     };
-  }, [roomId, displayName, attemptNonce, updateRoom, publish, flushOutbox]);
+  }, [roomId, displayName, attemptNonce, updateRoom, appendSystemMessage, publish, flushOutbox]);
 
   const sendAction = useCallback(
     (type: PlaybackSync["type"], currentTime: number) => {
@@ -964,10 +1156,49 @@ export function useRoom(
     [publish],
   );
 
+  const notifyTyping = useCallback((isTyping: boolean) => {
+    const channel = channelRef.current;
+    if (!channel || clientRef.current?.connection.state !== "connected") return;
+
+    if (stopTypingTimerRef.current) {
+      clearTimeout(stopTypingTimerRef.current);
+      stopTypingTimerRef.current = null;
+    }
+
+    if (!isTyping) {
+      lastTypingSentAtRef.current = 0;
+      void channel
+        .publish("chat:typing", { userName: displayNameRef.current, isTyping: false })
+        .catch(() => undefined);
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastTypingSentAtRef.current >= 2000) {
+      lastTypingSentAtRef.current = now;
+      void channel
+        .publish("chat:typing", { userName: displayNameRef.current, isTyping: true })
+        .catch(() => undefined);
+    }
+
+    stopTypingTimerRef.current = setTimeout(() => {
+      stopTypingTimerRef.current = null;
+      lastTypingSentAtRef.current = 0;
+      void channelRef.current
+        ?.publish("chat:typing", { userName: displayNameRef.current, isTyping: false })
+        .catch(() => undefined);
+    }, 3000);
+  }, []);
+
   const sendMessage = useCallback(
-    (text: string, replyTo?: ChatReply) => {
+    (text: string, replyTo?: ChatReply, image?: string | null) => {
       const trimmed = text.trim();
-      if (!trimmed || trimmed.length > 500) return;
+      const validImage = isValidImageDataUrl(image, MAX_CHAT_IMAGE_DATA_URL_LENGTH)
+        ? image
+        : undefined;
+      if ((!trimmed && !validImage) || trimmed.length > 500) return;
+
+      notifyTyping(false);
 
       const cleanReply = sanitizeReply(replyTo);
       const current = roomRef.current;
@@ -975,6 +1206,7 @@ export function useRoom(
         id: crypto.randomUUID(),
         userName: displayNameRef.current,
         text: trimmed,
+        ...(validImage ? { image: validImage } : {}),
         timestamp: Date.now(),
         ...(cleanReply ? { replyTo: cleanReply } : {}),
       };
@@ -984,7 +1216,9 @@ export function useRoom(
           id: payload.id,
           userId: userIdRef.current,
           userName: payload.userName,
+          ...(avatarRef.current ? { userAvatar: avatarRef.current } : {}),
           text: payload.text,
+          ...(validImage ? { image: validImage } : {}),
           timestamp: payload.timestamp,
           ...(cleanReply ? { replyTo: cleanReply } : {}),
           pending: true,
@@ -1006,6 +1240,43 @@ export function useRoom(
         outboxRef.current.push(payload);
         setNotice("Conexión lenta: tu mensaje se enviará en cuanto se restablezca la señal.");
       });
+    },
+    [notifyTyping, updateRoom],
+  );
+
+  const updateAvatar = useCallback(
+    (nextAvatar: string | null) => {
+      const validAvatar = isValidImageDataUrl(nextAvatar, MAX_AVATAR_DATA_URL_LENGTH)
+        ? nextAvatar
+        : null;
+      avatarRef.current = validAvatar;
+      try {
+        if (validAvatar) window.localStorage.setItem("daftrave-avatar", validAvatar);
+        else window.localStorage.removeItem("daftrave-avatar");
+      } catch {
+        // ignore storage errors
+      }
+
+      const current = roomRef.current;
+      if (current && userIdRef.current) {
+        const existingSelf = presenceUsersRef.current.get(userIdRef.current);
+        if (existingSelf) {
+          presenceUsersRef.current.set(userIdRef.current, { ...existingSelf, avatar: validAvatar });
+        }
+        updateRoom({
+          ...current,
+          users: current.users.map((u) =>
+            u.id === userIdRef.current ? { ...u, avatar: validAvatar } : u,
+          ),
+        });
+      }
+
+      const channel = channelRef.current;
+      if (channel && clientRef.current?.connection.state === "connected") {
+        const presencePayload: Record<string, string> = { name: displayNameRef.current };
+        if (validAvatar) presencePayload.avatar = validAvatar;
+        void channel.presence.update(presencePayload).catch(() => undefined);
+      }
     },
     [updateRoom],
   );
@@ -1043,6 +1314,7 @@ export function useRoom(
     fatalError,
     notice,
     sync,
+    typingUsers,
     sendAction,
     addVideo,
     selectVideo,
@@ -1053,6 +1325,8 @@ export function useRoom(
     playNextVideo,
     moveVideo,
     sendMessage,
+    notifyTyping,
+    updateAvatar,
     requestSync,
     reconnect,
     leaveRoom,
