@@ -1116,7 +1116,13 @@ export function ChatPanel({
             </button>
             <input
               ref={inputRef}
+              name="chat-message"
               value={text}
+              type="text"
+              autoComplete="off"
+              autoCapitalize="sentences"
+              spellCheck={false}
+              enterKeyHint="send"
               onFocus={handleInputFocus}
               onBlur={handleInputBlur}
               onChange={(event) => handleTextChange(event.target.value)}
