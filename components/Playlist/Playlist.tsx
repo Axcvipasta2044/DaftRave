@@ -7,7 +7,7 @@ import { extractYouTubeId } from "@/lib/youtube";
 interface PlaylistProps {
   videos: string[];
   currentVideoId: string | null;
-  isHost: boolean;
+  canManage: boolean;
   onAdd: (videoId: string) => void;
   onSelect: (videoId: string) => void;
   onMove: (videoId: string, direction: "up" | "down") => void;
@@ -17,7 +17,7 @@ interface PlaylistProps {
 export function Playlist({
   videos,
   currentVideoId,
-  isHost,
+  canManage,
   onAdd,
   onSelect,
   onMove,
@@ -151,7 +151,7 @@ export function Playlist({
                     <ChevronDown size={16} />
                   </button>
                 </div>
-                {isHost && (
+                {canManage && (
                   <>
                     <button
                       type="button"
@@ -179,7 +179,7 @@ export function Playlist({
       </div>
       {videos.length > 0 && (
         <p className="mt-2 text-[10px] text-muted">
-          Mueve los videos con las flechas.{!isHost && " Solo el anfitrión puede iniciar o quitar uno."}
+          Al terminar un video se reproduce automáticamente el siguiente.{!canManage && " Solo Admin o Sub-admin pueden cambiar o quitar uno."}
         </p>
       )}
     </section>

@@ -24,7 +24,7 @@ import type { PlaybackSync } from "@/types";
 interface CrunchyrollPanelProps {
   roomId: string;
   crunchyrollUrl: string | null;
-  isHost: boolean;
+  canManage: boolean;
   compact?: boolean;
   initialTime: number;
   initialPlaying: boolean;
@@ -38,7 +38,7 @@ interface CrunchyrollPanelProps {
 export function CrunchyrollPanel({
   roomId,
   crunchyrollUrl,
-  isHost,
+  canManage,
   compact = false,
   initialTime,
   initialPlaying,
@@ -278,7 +278,7 @@ export function CrunchyrollPanel({
         </div>
       </div>
 
-      {isHost && (
+      {canManage && (
         <form
           onSubmit={submitUrl}
           className={`border-t border-[#1c2838] bg-[#080d14]/70 p-3 sm:p-4 ${
@@ -286,7 +286,7 @@ export function CrunchyrollPanel({
           }`}
         >
           <label htmlFor="next-crunchyroll-url" className="block text-[11px] font-medium text-[#cbd6e5]">
-            Cambiar episodio de Crunchyroll (anfitrión)
+            Cambiar episodio de Crunchyroll (Admin / Sub-admin)
           </label>
           <div className="mt-2 flex gap-2">
             <input

@@ -11,6 +11,7 @@ export interface RoomUser {
   id: string;
   name: string;
   isHost: boolean;
+  isSubAdmin?: boolean;
 }
 
 export interface ChatReply {
@@ -34,6 +35,7 @@ export interface RoomSnapshot {
   name: string;
   platform?: RoomPlatform;
   hostId: string;
+  subAdminIds?: string[];
   users: RoomUser[];
   messages: ChatMessage[];
   playlist: string[];
@@ -48,6 +50,7 @@ export interface PlaybackSync {
   currentTime: number;
   isPlaying: boolean;
   sentAt: number;
+  videoId?: string | null;
 }
 
 export interface RoomSession {

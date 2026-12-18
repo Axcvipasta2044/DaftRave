@@ -70,6 +70,7 @@ export default function RoomPage() {
     selectVideo,
     removeVideo,
     setCrunchyrollUrl,
+    setSubAdmin,
     transferHost,
     playNextVideo,
     moveVideo,
@@ -206,7 +207,9 @@ export default function RoomPage() {
     );
   }
 
-  const isHost = room.hostId === userId;
+  const isAdmin = room.hostId === userId;
+  const isSubAdmin = !isAdmin && (room.subAdminIds ?? []).includes(userId);
+  const canManage = isAdmin || isSubAdmin;
   const isCrunchyroll = room.platform === "crunchyroll";
   const bannerMessage = fatalError || notice;
   const keyboardSplitStyle =
@@ -283,14 +286,14 @@ export default function RoomPage() {
               <CrunchyrollPanel
                 roomId={room.roomId}
                 crunchyrollUrl={room.crunchyrollUrl ?? null}
-                isHost={isHost}
+                canManage={canManage}
                 compact={keyboardOpen}
                 initialTime={room.currentTime}
                 initialPlaying={room.isPlaying}
                 sync={sync}
                 onAction={sendAction}
                 onChangeUrl={setCrunchyrollUrl}
-                onRequestSync={!isHost ? requestSync : undefined}
+                onRequestSync={!isAdmin ? requestSync : undefined}
                 liveTimeRef={liveTimeRef}
               />
             ) : (
@@ -298,9 +301,11 @@ export default function RoomPage() {
                 videoId={room.videoId}
                 sync={sync}
                 compact={keyboardOpen}
+                hasNextVideo={room.playlist.length > 0}
                 onAction={sendAction}
-                onEnded={isHost ? playNextVideo : undefined}
-                onRequestSync={!isHost ? requestSync : undefined}
+                onEnded={isAdmin ? playNextVideo : undefined}
+                onNextVideo={canManage ? playNextVideo : undefined}
+                onRequestSync={!isAdmin ? requestSync : undefined}
                 liveTimeRef={liveTimeRef}
               />
             )}
@@ -327,7 +332,7 @@ export default function RoomPage() {
             <Playlist
               videos={room.playlist}
               currentVideoId={room.videoId}
-              isHost={isHost}
+              canManage={canManage}
               onAdd={addVideo}
               onSelect={selectVideo}
               onMove={moveVideo}
@@ -337,8 +342,9 @@ export default function RoomPage() {
           <UserList
             users={room.users}
             currentUserId={userId}
-            isHost={isHost}
-            onTransferHost={transferHost}
+            isAdmin={isAdmin}
+            onTransferAdmin={transferHost}
+            onToggleSubAdmin={setSubAdmin}
           />
         </div>
       </div>

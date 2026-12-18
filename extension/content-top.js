@@ -97,6 +97,17 @@
     return Boolean(state.room && state.room.hostId === state.userId);
   }
 
+  function normalizeSubAdmins(list, hostId) {
+    if (!Array.isArray(list)) return [];
+    return [...new Set(list.filter((id) => typeof id === "string" && id !== hostId && CLIENT_ID_RE.test(id)))].slice(0, 20);
+  }
+
+  function canManage(clientId) {
+    if (!state.room || !clientId) return false;
+    if (clientId === state.room.hostId) return true;
+    return normalizeSubAdmins(state.room.subAdminIds, state.room.hostId).includes(clientId);
+  }
+
   function publish(eventName, data) {
     if (!state.channel) return Promise.resolve(false);
     return state.channel
@@ -117,17 +128,21 @@
 
   function updatePresenceUsers() {
     if (!state.room) return;
+    const subAdmins = normalizeSubAdmins(state.room.subAdminIds, state.room.hostId);
+    state.room.subAdminIds = subAdmins;
     const map = new Map(state.presenceUsers);
     if (!map.has(state.userId)) {
       map.set(state.userId, {
         id: state.userId,
         name: state.displayName,
         isHost: state.userId === state.room.hostId,
+        isSubAdmin: state.userId !== state.room.hostId && subAdmins.includes(state.userId),
       });
     }
     state.room.users = Array.from(map.values()).map((u) => ({
       ...u,
       isHost: u.id === state.room.hostId,
+      isSubAdmin: u.id !== state.room.hostId && subAdmins.includes(u.id),
     }));
     renderUI();
   }
@@ -204,17 +219,24 @@
       state.waitingForSnapshot = false;
       clearSnapshotTimers();
       state.lastSyncAt = sentAt;
+      const subAdmins = normalizeSubAdmins(data.snapshot.subAdminIds, data.snapshot.hostId);
       state.room = {
         ...data.snapshot,
         platform: data.snapshot.platform || "crunchyroll",
+        subAdminIds: subAdmins,
         messages: Array.isArray(data.snapshot.messages) ? data.snapshot.messages.slice(-100) : [],
         users: state.presenceUsers.size
           ? Array.from(state.presenceUsers.values()).map((u) => ({
               ...u,
               isHost: u.id === data.snapshot.hostId,
+              isSubAdmin: u.id !== data.snapshot.hostId && subAdmins.includes(u.id),
             }))
           : Array.isArray(data.snapshot.users)
-            ? data.snapshot.users
+            ? data.snapshot.users.map((u) => ({
+                ...u,
+                isHost: u.id === data.snapshot.hostId,
+                isSubAdmin: u.id !== data.snapshot.hostId && subAdmins.includes(u.id),
+              }))
             : [],
       };
       state.notice = "";
@@ -250,13 +272,40 @@
       }
       renderUI();
     } else if (message.name === "crunchyroll:set-url") {
-      if (message.clientId !== current.hostId || typeof data.url !== "string") return;
+      if (!canManage(message.clientId) || typeof data.url !== "string") return;
       const normalized = normalizeUrl(data.url);
       if (!normalized) return;
       current.crunchyrollUrl = normalized;
       current.currentTime = 0;
       current.isPlaying = false;
       checkEpisodeMismatch(normalized);
+      renderUI();
+    } else if (message.name === "role:set-subadmin") {
+      const targetUserId = typeof data.targetUserId === "string" ? data.targetUserId : "";
+      const enabled = data.enabled === true;
+      if (message.clientId !== current.hostId || !CLIENT_ID_RE.test(targetUserId) || targetUserId === current.hostId) {
+        return;
+      }
+      const target =
+        state.presenceUsers.get(targetUserId) || current.users.find((u) => u.id === targetUserId);
+      if (!target) return;
+      const existing = normalizeSubAdmins(current.subAdminIds, current.hostId);
+      const nextSubAdmins = enabled
+        ? normalizeSubAdmins([...existing, targetUserId], current.hostId)
+        : existing.filter((id) => id !== targetUserId);
+      current.subAdminIds = nextSubAdmins;
+      current.users = current.users.map((u) => ({
+        ...u,
+        isSubAdmin: u.id !== current.hostId && nextSubAdmins.includes(u.id),
+      }));
+      state.notice =
+        targetUserId === state.userId
+          ? enabled
+            ? "Ahora eres Sub-admin."
+            : "Ya no eres Sub-admin."
+          : enabled
+            ? `${target.name} ahora es Sub-admin.`
+            : `${target.name} dejó de ser Sub-admin.`;
       renderUI();
     } else if (message.name === "host:transfer") {
       const targetUserId = typeof data.targetUserId === "string" ? data.targetUserId : "";
@@ -266,12 +315,18 @@
       const target =
         state.presenceUsers.get(targetUserId) || current.users.find((u) => u.id === targetUserId);
       if (!target) return;
+      const nextSubAdmins = normalizeSubAdmins(current.subAdminIds, targetUserId);
       current.hostId = targetUserId;
-      current.users = current.users.map((u) => ({ ...u, isHost: u.id === targetUserId }));
+      current.subAdminIds = nextSubAdmins;
+      current.users = current.users.map((u) => ({
+        ...u,
+        isHost: u.id === targetUserId,
+        isSubAdmin: u.id !== targetUserId && nextSubAdmins.includes(u.id),
+      }));
       state.notice =
         targetUserId === state.userId
-          ? "Ahora eres el anfitrión de la sala."
-          : `${target.name} ahora es el anfitrión.`;
+          ? "Ahora eres el Admin de la sala."
+          : `${target.name} ahora es el Admin.`;
       renderUI();
     } else if (message.name === "chat:send") {
       if (typeof data.text !== "string" || !data.text.trim() || data.text.length > 500) return;
@@ -375,7 +430,8 @@
         name: `Sala de ${state.displayName}`,
         platform: "crunchyroll",
         hostId,
-        users: [{ id: hostId, name: state.displayName, isHost: true }],
+        subAdminIds: [],
+        users: [{ id: hostId, name: state.displayName, isHost: true, isSubAdmin: false }],
         messages: [],
         playlist: [],
         videoId: null,
@@ -811,13 +867,33 @@
         if (user.isHost) {
           const crown = document.createElement("span");
           crown.className = "crown";
-          crown.textContent = "★";
-          crown.title = "Anfitrión";
+          crown.textContent = "★ Admin";
           chip.appendChild(crown);
-        } else if (amHost && user.id !== state.userId) {
+        } else if (user.isSubAdmin) {
+          const sub = document.createElement("span");
+          sub.style.color = "#299dff";
+          sub.style.fontWeight = "700";
+          sub.textContent = "Sub";
+          chip.appendChild(sub);
+        }
+        if (amHost && !user.isHost && user.id !== state.userId) {
+          const subBtn = document.createElement("button");
+          subBtn.className = "host-btn";
+          subBtn.style.color = "#93c5fd";
+          subBtn.style.borderColor = "rgba(41,157,255,.4)";
+          subBtn.style.background = "rgba(22,119,255,.15)";
+          subBtn.textContent = user.isSubAdmin ? "− Sub" : "+ Sub";
+          subBtn.onclick = () => {
+            void publish("role:set-subadmin", {
+              targetUserId: user.id,
+              enabled: !user.isSubAdmin,
+            });
+          };
+          chip.appendChild(subBtn);
+
           const promote = document.createElement("button");
           promote.className = "host-btn";
-          promote.textContent = state.confirmHostId === user.id ? "¿Confirmar?" : "Hacer anfitrión";
+          promote.textContent = state.confirmHostId === user.id ? "¿Confirmar?" : "Admin";
           promote.onclick = () => {
             if (state.confirmHostId === user.id) {
               state.confirmHostId = null;

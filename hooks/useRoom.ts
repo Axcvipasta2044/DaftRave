@@ -45,6 +45,27 @@ function isValidClientId(value: string): boolean {
   return isHostClientId(value) || isGuestClientId(value);
 }
 
+function normalizeSubAdmins(value: unknown, hostId: string): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string" || item === hostId || !isValidClientId(item) || seen.has(item)) {
+      continue;
+    }
+    seen.add(item);
+    result.push(item);
+    if (result.length >= 20) break;
+  }
+  return result;
+}
+
+function canManageRoom(clientId: string | undefined | null, current: RoomSnapshot): boolean {
+  if (!clientId) return false;
+  if (clientId === current.hostId) return true;
+  return (current.subAdminIds ?? []).includes(clientId);
+}
+
 function sanitizeReply(value: unknown): ChatReply | undefined {
   if (!value || typeof value !== "object") return undefined;
   const candidate = value as Record<string, unknown>;
@@ -65,7 +86,11 @@ function sanitizeReply(value: unknown): ChatReply | undefined {
   };
 }
 
-function presenceUser(member: PresenceMessage, hostId: string | null): RoomUser {
+function presenceUser(
+  member: PresenceMessage,
+  hostId: string | null,
+  subAdminIds: string[] = [],
+): RoomUser {
   const data = member.data as { name?: unknown } | null;
   return {
     id: member.clientId,
@@ -74,6 +99,7 @@ function presenceUser(member: PresenceMessage, hostId: string | null): RoomUser 
         ? data.name.trim().slice(0, 24)
         : "Invitado",
     isHost: member.clientId === hostId,
+    isSubAdmin: member.clientId !== hostId && subAdminIds.includes(member.clientId),
   };
 }
 
@@ -296,31 +322,41 @@ export function useRoom(
     function updatePresenceUsers() {
       const current = roomRef.current;
       if (!current) return;
+      const subAdmins = normalizeSubAdmins(current.subAdminIds, current.hostId);
       const usersMap = new Map(presenceUsersRef.current);
       if (!usersMap.has(sessionUserId)) {
         usersMap.set(sessionUserId, {
           id: sessionUserId,
           name: activeName,
           isHost: sessionUserId === current.hostId,
+          isSubAdmin: sessionUserId !== current.hostId && subAdmins.includes(sessionUserId),
         });
       }
       const users = [...usersMap.values()].map((user) => ({
         ...user,
         isHost: user.id === current.hostId,
+        isSubAdmin: user.id !== current.hostId && subAdmins.includes(user.id),
       }));
-      updateRoom({ ...current, users });
+      updateRoom({ ...current, subAdminIds: subAdmins, users });
     }
 
     function applySnapshot(snapshot: RoomSnapshot, sentAt: number) {
+      const subAdmins = normalizeSubAdmins(snapshot.subAdminIds, snapshot.hostId);
       const users = presenceUsersRef.current.size
         ? [...presenceUsersRef.current.values()].map((user) => ({
             ...user,
             isHost: user.id === snapshot.hostId,
+            isSubAdmin: user.id !== snapshot.hostId && subAdmins.includes(user.id),
           }))
-        : snapshot.users;
+        : snapshot.users.map((user) => ({
+            ...user,
+            isHost: user.id === snapshot.hostId,
+            isSubAdmin: user.id !== snapshot.hostId && subAdmins.includes(user.id),
+          }));
       const normalized: RoomSnapshot = {
         ...snapshot,
         platform: snapshot.platform === "crunchyroll" ? "crunchyroll" : "youtube",
+        subAdminIds: subAdmins,
         crunchyrollUrl: snapshot.crunchyrollUrl
           ? normalizeCrunchyrollUrl(snapshot.crunchyrollUrl)
           : null,
@@ -335,6 +371,7 @@ export function useRoom(
         currentTime: normalized.currentTime,
         isPlaying: normalized.isPlaying,
         sentAt,
+        videoId: normalized.videoId,
       });
     }
 
@@ -436,26 +473,78 @@ export function useRoom(
           current.users.find((user) => user.id === targetUserId);
         if (!targetUser) return;
 
+        const nextSubAdmins = normalizeSubAdmins(current.subAdminIds, targetUserId);
         const nextUsers = current.users.map((user) => ({
           ...user,
           isHost: user.id === targetUserId,
+          isSubAdmin: user.id !== targetUserId && nextSubAdmins.includes(user.id),
         }));
         for (const [id, member] of presenceUsersRef.current.entries()) {
-          presenceUsersRef.current.set(id, { ...member, isHost: id === targetUserId });
+          presenceUsersRef.current.set(id, {
+            ...member,
+            isHost: id === targetUserId,
+            isSubAdmin: id !== targetUserId && nextSubAdmins.includes(id),
+          });
         }
 
         updateRoom({
           ...current,
           hostId: targetUserId,
+          subAdminIds: nextSubAdmins,
           users: nextUsers,
         });
         setNotice(
           targetUserId === sessionUserId
-            ? "Ahora eres el anfitrión de la sala."
-            : `${targetUser.name} ahora es el anfitrión.`,
+            ? "Ahora eres el Admin de la sala."
+            : `${targetUser.name} ahora es el Admin.`,
+        );
+      } else if (message.name === "role:set-subadmin") {
+        const targetUserId = typeof data.targetUserId === "string" ? data.targetUserId : "";
+        const enabled = data.enabled === true;
+        if (
+          message.clientId !== current.hostId ||
+          !isValidClientId(targetUserId) ||
+          targetUserId === current.hostId
+        ) {
+          return;
+        }
+        const targetUser =
+          presenceUsersRef.current.get(targetUserId) ??
+          current.users.find((user) => user.id === targetUserId);
+        if (!targetUser) return;
+
+        const existing = normalizeSubAdmins(current.subAdminIds, current.hostId);
+        const nextSubAdmins = enabled
+          ? normalizeSubAdmins([...existing, targetUserId], current.hostId)
+          : existing.filter((id) => id !== targetUserId);
+
+        const nextUsers = current.users.map((user) => ({
+          ...user,
+          isSubAdmin: user.id !== current.hostId && nextSubAdmins.includes(user.id),
+        }));
+        for (const [id, member] of presenceUsersRef.current.entries()) {
+          presenceUsersRef.current.set(id, {
+            ...member,
+            isSubAdmin: id !== current.hostId && nextSubAdmins.includes(id),
+          });
+        }
+
+        updateRoom({
+          ...current,
+          subAdminIds: nextSubAdmins,
+          users: nextUsers,
+        });
+        setNotice(
+          targetUserId === sessionUserId
+            ? enabled
+              ? "Ahora eres Sub-admin de la sala."
+              : "Ya no eres Sub-admin de la sala."
+            : enabled
+              ? `${targetUser.name} ahora es Sub-admin.`
+              : `${targetUser.name} dejó de ser Sub-admin.`,
         );
       } else if (message.name === "crunchyroll:set-url") {
-        if (message.clientId !== current.hostId || typeof data.url !== "string") return;
+        if (!canManageRoom(message.clientId, current) || typeof data.url !== "string") return;
         const normalizedUrl = normalizeCrunchyrollUrl(data.url);
         if (!normalizedUrl) return;
         const now = Date.now();
@@ -507,7 +596,7 @@ export function useRoom(
         [playlist[index], playlist[nextIndex]] = [playlist[nextIndex], playlist[index]];
         updateRoom({ ...current, playlist });
       } else if (message.name === "video:remove") {
-        if (message.clientId !== current.hostId || !isVideoId(data.videoId)) return;
+        if (!canManageRoom(message.clientId, current) || !isVideoId(data.videoId)) return;
         if (!current.playlist.includes(data.videoId)) return;
         updateRoom({
           ...current,
@@ -515,13 +604,13 @@ export function useRoom(
         });
       } else if (message.name === "video:select") {
         if (
-          message.clientId !== current.hostId ||
+          !canManageRoom(message.clientId, current) ||
           !isVideoId(data.videoId) ||
           !current.playlist.includes(data.videoId)
         ) {
           return;
         }
-        const autoplay = data.autoplay === true;
+        const autoplay = data.autoplay !== false;
         const now = Date.now();
         lastPlaybackUpdateAtRef.current = now;
         updateRoom({
@@ -536,6 +625,7 @@ export function useRoom(
           currentTime: 0,
           isPlaying: autoplay,
           sentAt: now,
+          videoId: data.videoId,
         });
       } else if (message.name === "chat:send") {
         if (typeof data.text !== "string" || !data.text.trim() || data.text.length > 500) return;
@@ -793,9 +883,10 @@ export function useRoom(
   );
 
   const selectVideo = useCallback(
-    (videoId: string, autoplay = false) => {
-      if (roomRef.current?.hostId !== userIdRef.current) {
-        setNotice("Solo el anfitrión puede cambiar el video.");
+    (videoId: string, autoplay = true) => {
+      const current = roomRef.current;
+      if (!current || !canManageRoom(userIdRef.current, current)) {
+        setNotice("Solo el Admin o un Sub-admin puede cambiar el video.");
         return;
       }
       void publish("video:select", { videoId, autoplay });
@@ -805,8 +896,9 @@ export function useRoom(
 
   const removeVideo = useCallback(
     (videoId: string) => {
-      if (roomRef.current?.hostId !== userIdRef.current) {
-        setNotice("Solo el anfitrión puede quitar videos de la cola.");
+      const current = roomRef.current;
+      if (!current || !canManageRoom(userIdRef.current, current)) {
+        setNotice("Solo el Admin o un Sub-admin puede quitar videos de la cola.");
         return;
       }
       void publish("video:remove", { videoId });
@@ -818,7 +910,7 @@ export function useRoom(
     (targetUserId: string) => {
       const current = roomRef.current;
       if (!current || current.hostId !== userIdRef.current) {
-        setNotice("Solo el anfitrión actual puede transferir el rol.");
+        setNotice("Solo el Admin actual puede transferir el rol.");
         return;
       }
       if (targetUserId === userIdRef.current || !isValidClientId(targetUserId)) return;
@@ -827,10 +919,24 @@ export function useRoom(
     [publish],
   );
 
+  const setSubAdmin = useCallback(
+    (targetUserId: string, enabled: boolean) => {
+      const current = roomRef.current;
+      if (!current || current.hostId !== userIdRef.current) {
+        setNotice("Solo el Admin puede nombrar o quitar Sub-admins.");
+        return;
+      }
+      if (targetUserId === userIdRef.current || !isValidClientId(targetUserId)) return;
+      void publish("role:set-subadmin", { targetUserId, enabled });
+    },
+    [publish],
+  );
+
   const setCrunchyrollUrl = useCallback(
     (url: string) => {
-      if (roomRef.current?.hostId !== userIdRef.current) {
-        setNotice("Solo el anfitrión puede cambiar el episodio de Crunchyroll.");
+      const current = roomRef.current;
+      if (!current || !canManageRoom(userIdRef.current, current)) {
+        setNotice("Solo el Admin o un Sub-admin puede cambiar el episodio de Crunchyroll.");
         return;
       }
       const normalizedUrl = normalizeCrunchyrollUrl(url);
@@ -845,7 +951,7 @@ export function useRoom(
 
   const playNextVideo = useCallback(() => {
     const current = roomRef.current;
-    if (!current || current.hostId !== userIdRef.current) return;
+    if (!current || !canManageRoom(userIdRef.current, current)) return;
     const nextVideoId = current.playlist[0];
     if (!nextVideoId) return;
     void publish("video:select", { videoId: nextVideoId, autoplay: true });
@@ -942,6 +1048,7 @@ export function useRoom(
     selectVideo,
     removeVideo,
     setCrunchyrollUrl,
+    setSubAdmin,
     transferHost,
     playNextVideo,
     moveVideo,

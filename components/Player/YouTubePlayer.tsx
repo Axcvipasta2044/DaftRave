@@ -7,6 +7,7 @@ import {
   RefreshCw,
   RotateCcw,
   RotateCw,
+  SkipForward,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -20,8 +21,10 @@ interface YouTubePlayerProps {
   videoId: string | null;
   sync: PlaybackSync | null;
   compact?: boolean;
+  hasNextVideo?: boolean;
   onAction: (type: PlaybackSync["type"], currentTime: number) => void;
   onEnded?: () => void;
+  onNextVideo?: () => void;
   onRequestSync?: () => void;
   liveTimeRef?: MutableRefObject<(() => number | null) | null>;
 }
@@ -30,8 +33,10 @@ export function YouTubePlayer({
   videoId,
   sync,
   compact = false,
+  hasNextVideo = false,
   onAction,
   onEnded,
+  onNextVideo,
   onRequestSync,
   liveTimeRef,
 }: YouTubePlayerProps) {
@@ -39,6 +44,8 @@ export function YouTubePlayer({
   const playerRef = useRef<YouTubePlayerApi | null>(null);
   const videoIdRef = useRef(videoId);
   const loadedVideoIdRef = useRef<string | null>(null);
+  const endedHandledForRef = useRef<string | null>(null);
+  const justLoadedAtRef = useRef(0);
   const syncRef = useRef(sync);
   const onActionRef = useRef(onAction);
   const onEndedRef = useRef(onEnded);
@@ -130,7 +137,18 @@ export function YouTubePlayer({
 
               if (event.data === window.YT.PlayerState.ENDED) {
                 lastEmittedStateRef.current = "pause";
-                onEndedRef.current?.();
+                const finishedId = loadedVideoIdRef.current;
+                if (finishedId && endedHandledForRef.current !== finishedId) {
+                  endedHandledForRef.current = finishedId;
+                  onEndedRef.current?.();
+                }
+                return;
+              }
+
+              // If a newly switched video cues while room expects autoplay, kick off playback cleanly.
+              if (event.data === 5 && syncRef.current?.isPlaying) {
+                suppressUntilRef.current = Date.now() + 1000;
+                playerRef.current?.playVideo();
                 return;
               }
 
@@ -163,6 +181,7 @@ export function YouTubePlayer({
       playerRef.current?.destroy();
       playerRef.current = null;
       loadedVideoIdRef.current = null;
+      endedHandledForRef.current = null;
       setReady(false);
     };
   }, [applySync, liveTimeRef]);
@@ -172,22 +191,35 @@ export function YouTubePlayer({
     if (!ready || !player || !videoId || videoId === loadedVideoIdRef.current) return;
 
     loadedVideoIdRef.current = videoId;
+    endedHandledForRef.current = null;
+    justLoadedAtRef.current = Date.now();
     setPlayerError(null);
     setCurrentTime(0);
     setDuration(0);
-    suppressUntilRef.current = Date.now() + 1400;
+    suppressUntilRef.current = Date.now() + 2000;
 
-    if (syncRef.current?.isPlaying) {
+    const shouldPlay = syncRef.current ? syncRef.current.isPlaying : true;
+    if (shouldPlay) {
       lastEmittedStateRef.current = "play";
+      setPlaying(true);
       player.loadVideoById(videoId, 0);
     } else {
       lastEmittedStateRef.current = "pause";
+      setPlaying(false);
       player.cueVideoById(videoId, 0);
     }
   }, [ready, videoId]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !sync) return;
+    // Skip redundant seekTo(0) right after loadVideoById already started loading this exact video.
+    if (
+      sync.videoId &&
+      sync.videoId === loadedVideoIdRef.current &&
+      Date.now() - justLoadedAtRef.current < 1500
+    ) {
+      return;
+    }
     applySync(sync);
   }, [ready, sync, applySync]);
 
@@ -297,14 +329,25 @@ export function YouTubePlayer({
               <p className="mt-2 text-xs leading-5 text-muted">
                 Puede estar bloqueado para reproducción insertada o no estar disponible. Prueba otro video o ábrelo directamente en YouTube.
               </p>
-              <a
-                href={`https://www.youtube.com/watch?v=${videoId}`}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-4 inline-flex rounded-lg bg-blue px-3 py-2 text-xs font-medium text-white hover:bg-blue-bright"
-              >
-                Abrir en YouTube
-              </a>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <a
+                  href={`https://www.youtube.com/watch?v=${videoId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex rounded-lg bg-blue px-3 py-2 text-xs font-medium text-white hover:bg-blue-bright"
+                >
+                  Abrir en YouTube
+                </a>
+                {onNextVideo && hasNextVideo && (
+                  <button
+                    type="button"
+                    onClick={onNextVideo}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#31435b] px-3 py-2 text-xs font-medium text-[#dce4ef] hover:border-blue/70 hover:text-white"
+                  >
+                    <SkipForward size={13} /> Pasar al siguiente
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -341,6 +384,18 @@ export function YouTubePlayer({
         >
           <RotateCw size={17} />
         </button>
+        {onNextVideo && hasNextVideo && (
+          <button
+            type="button"
+            onClick={onNextVideo}
+            disabled={!ready}
+            title="Siguiente video de la cola"
+            aria-label="Siguiente video de la cola"
+            className="text-muted transition hover:text-blue-bright disabled:opacity-30"
+          >
+            <SkipForward size={17} />
+          </button>
+        )}
         <span className="ml-1 min-w-[74px] text-[11px] tabular-nums text-muted">
           {formatTime(displayedTime)} / {formatTime(duration)}
         </span>
