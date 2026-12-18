@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ImagePlus, MessageCircle, Reply, Send, Smile, X } from "lucide-react";
+import { ChevronDown, Download, ImagePlus, MessageCircle, Reply, Send, Smile, X } from "lucide-react";
 import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import type { TypingUser } from "@/hooks/useRoom";
 import { compressChatImageFile } from "@/lib/media/compressImage";
@@ -234,6 +234,32 @@ export function ChatPanel({
     window.setTimeout(() => {
       setHighlightedId((current) => (current === messageId ? null : current));
     }, 1500);
+  }
+
+  function downloadImage(dataUrl: string) {
+    try {
+      const match = /^data:image\/(webp|jpeg|png);base64,(.+)$/.exec(dataUrl);
+      if (!match) return;
+      const mime = `image/${match[1]}`;
+      const ext = match[1] === "jpeg" ? "jpg" : match[1];
+      const binary = window.atob(match[2]);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = `daftrave-foto-${Date.now()}.${ext}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+    } catch {
+      // Fallback for browsers that disallow programmatic blob downloads.
+      window.open(dataUrl, "_blank", "noopener,noreferrer");
+    }
   }
 
   function submit(event: FormEvent) {
@@ -614,21 +640,34 @@ export function ChatPanel({
           role="dialog"
           aria-label="Foto ampliada"
           onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-50 grid place-items-center bg-black/85 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/90 p-4 backdrop-blur-sm"
         >
-          <button
-            type="button"
-            onClick={() => setLightboxImage(null)}
-            aria-label="Cerrar imagen"
-            className="fixed right-4 top-4 grid h-10 w-10 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"
-          >
-            <X size={20} />
-          </button>
+          <div className="fixed right-4 top-4 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                downloadImage(lightboxImage);
+              }}
+              aria-label="Descargar foto"
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-blue px-4 text-xs font-semibold text-white shadow-lg transition hover:bg-blue-bright"
+            >
+              <Download size={16} /> Descargar
+            </button>
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              aria-label="Cerrar imagen"
+              className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"
+            >
+              <X size={20} />
+            </button>
+          </div>
           <img
             src={lightboxImage}
             alt="Foto del chat ampliada"
             onClick={(event) => event.stopPropagation()}
-            className="max-h-[85vh] max-w-[92vw] rounded-xl border border-white/10 object-contain shadow-2xl"
+            className="max-h-[80vh] max-w-[92vw] rounded-xl border border-white/10 object-contain shadow-2xl"
           />
         </div>
       )}
