@@ -97,6 +97,7 @@ export function ChatPanel({
   const [gifItems, setGifItems] = useState<GifResultItem[]>([]);
   const [gifLoading, setGifLoading] = useState(false);
   const [gifConfigured, setGifConfigured] = useState<boolean | null>(null);
+  const [gifProvider, setGifProvider] = useState<string | null>(null);
   const [gifError, setGifError] = useState("");
   const [directGifInput, setDirectGifInput] = useState("");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
@@ -104,6 +105,7 @@ export function ChatPanel({
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const gifSearchRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pickerContainerRef = useRef<HTMLDivElement>(null);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -193,13 +195,17 @@ export function ChatPanel({
         });
         const data = (await res.json()) as {
           configured?: boolean;
+          provider?: string | null;
           items?: GifResultItem[];
           error?: string;
+          warning?: string;
         };
         if (cancelled) return;
         setGifConfigured(data.configured !== false);
+        setGifProvider(data.provider ?? null);
         setGifItems(Array.isArray(data.items) ? data.items : []);
         if (data.error) setGifError(data.error);
+        else if (data.warning) setGifError(data.warning);
       } catch (cause) {
         if (!cancelled && !(cause instanceof DOMException && cause.name === "AbortError")) {
           setGifError("No se pudieron cargar los GIFs.");
@@ -687,9 +693,11 @@ export function ChatPanel({
                   <div className="flex items-center gap-2 border-b border-[#1c2838] p-2">
                     <Search size={14} className="shrink-0 text-muted" />
                     <input
+                      ref={gifSearchRef}
+                      autoFocus
                       value={gifQuery}
                       onChange={(event) => setGifQuery(event.target.value)}
-                      placeholder="Buscar GIF (anime, risa, wow…)"
+                      placeholder="Buscar GIF por nombre (ej. goku, gato, risa…)"
                       aria-label="Buscar GIF"
                       className="min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-[#65748a] sm:text-xs"
                     />
@@ -725,31 +733,47 @@ export function ChatPanel({
                       <div className="grid h-36 place-items-center text-muted">
                         <Loader2 size={18} className="animate-spin text-blue-bright" />
                       </div>
-                    ) : gifError ? (
+                    ) : gifError && gifItems.length === 0 ? (
                       <p className="py-8 text-center text-xs text-rose-300">{gifError}</p>
                     ) : gifItems.length === 0 ? (
                       <p className="py-8 text-center text-xs text-muted">
                         No encontramos GIFs con esa búsqueda. Prueba con Risa, Anime, Baile o Palomitas.
                       </p>
                     ) : (
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {gifItems.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => sendGif(item.url)}
-                            title={item.title}
-                            className="aspect-square overflow-hidden rounded-lg border border-white/5 bg-[#121a26] transition hover:border-blue-bright"
-                          >
-                            <img
-                              src={item.previewUrl}
-                              alt={item.title}
-                              loading="lazy"
-                              className="h-full w-full object-cover"
-                            />
-                          </button>
-                        ))}
-                      </div>
+                      <>
+                        {gifError && (
+                          <p className="mb-1.5 rounded bg-amber-400/10 px-2 py-1 text-[10px] text-amber-200">
+                            {gifError}
+                          </p>
+                        )}
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {gifItems.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => sendGif(item.url)}
+                              title={item.title}
+                              className="aspect-square overflow-hidden rounded-lg border border-white/5 bg-[#121a26] transition hover:border-blue-bright"
+                            >
+                              <img
+                                src={item.previewUrl}
+                                alt={item.title}
+                                loading="lazy"
+                                className="h-full w-full object-cover"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                        {gifProvider && (
+                          <p className="mt-2 text-center text-[9px] uppercase tracking-wider text-[#65748a]">
+                            {gifProvider === "klipy"
+                              ? "Búsqueda en vivo · KLIPY"
+                              : gifProvider === "giphy"
+                                ? "Búsqueda en vivo · GIPHY"
+                                : "GIFs integrados"}
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
                 </>

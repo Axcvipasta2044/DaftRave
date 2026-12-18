@@ -14,6 +14,24 @@ function pickString(...candidates: unknown[]): string | null {
   return null;
 }
 
+function collectMediaUrls(node: unknown, out: string[] = []): string[] {
+  if (!node) return out;
+  if (typeof node === "string") {
+    if (isValidGifUrl(node)) out.push(node.trim());
+    return out;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) collectMediaUrls(item, out);
+    return out;
+  }
+  if (typeof node === "object") {
+    for (const value of Object.values(node as Record<string, unknown>)) {
+      collectMediaUrls(value, out);
+    }
+  }
+  return out;
+}
+
 function parseKlipyItems(payload: unknown): GifResultItem[] {
   const root = payload as {
     data?: { data?: unknown[] } | unknown[];
@@ -40,27 +58,40 @@ function parseKlipyItems(payload: unknown): GifResultItem[] {
     const hdFile = (file.hd ?? {}) as Record<string, unknown>;
     const xsFile = (file.xs ?? {}) as Record<string, unknown>;
 
-    const previewUrl = pickString(
+    let previewUrl = pickString(
       (smFile.gif as { url?: unknown } | undefined)?.url,
       (xsFile.gif as { url?: unknown } | undefined)?.url,
       (smFile.webp as { url?: unknown } | undefined)?.url,
+      (xsFile.webp as { url?: unknown } | undefined)?.url,
+      typeof file.preview === "string" ? file.preview : null,
+      typeof file.webp === "string" ? file.webp : null,
+      typeof file.gif === "string" ? file.gif : null,
       (mediaFormats.tinygif as { url?: unknown } | undefined)?.url,
       (mediaFormats.nanogif as { url?: unknown } | undefined)?.url,
+      (mediaFormats.tinywebp as { url?: unknown } | undefined)?.url,
       (mediaFormats.mediumgif as { url?: unknown } | undefined)?.url,
       (mdFile.gif as { url?: unknown } | undefined)?.url,
-      typeof file.gif === "string" ? file.gif : null,
       (mediaFormats.gif as { url?: unknown } | undefined)?.url,
     );
 
-    const fullUrl = pickString(
+    let fullUrl = pickString(
       (mdFile.gif as { url?: unknown } | undefined)?.url,
       (smFile.gif as { url?: unknown } | undefined)?.url,
+      typeof file.gif === "string" ? file.gif : null,
+      typeof file.webp === "string" ? file.webp : null,
       (mediaFormats.mediumgif as { url?: unknown } | undefined)?.url,
       (mediaFormats.gif as { url?: unknown } | undefined)?.url,
       (hdFile.gif as { url?: unknown } | undefined)?.url,
-      typeof file.gif === "string" ? file.gif : null,
+      (mdFile.webp as { url?: unknown } | undefined)?.url,
       previewUrl,
     );
+
+    if (!previewUrl || !fullUrl) {
+      const discovered = collectMediaUrls([file, mediaFormats]);
+      const preferredGif = discovered.find((u) => /\.gif(?:\?|$)/i.test(u)) ?? discovered[0];
+      if (!previewUrl && preferredGif) previewUrl = preferredGif;
+      if (!fullUrl && preferredGif) fullUrl = preferredGif;
+    }
 
     if (!previewUrl || !fullUrl || !isValidGifUrl(previewUrl) || !isValidGifUrl(fullUrl)) {
       continue;
@@ -125,13 +156,14 @@ export async function GET(request: NextRequest) {
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), 9000);
+  let apiWarning: string | undefined;
 
   try {
     if (klipyKey) {
       const endpoint = query
-        ? `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/search?q=${encodeURIComponent(query)}&per_page=18&content_filter=medium`
-        : `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/trending?per_page=18&content_filter=medium`;
+        ? `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/search?q=${encodeURIComponent(query)}&per_page=24&page=1&customer_id=daftrave&locale=es&content_filter=medium`
+        : `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/trending?per_page=24&page=1&customer_id=daftrave&locale=es&content_filter=medium`;
 
       const res = await fetch(endpoint, {
         headers: { Accept: "application/json" },
@@ -147,11 +179,14 @@ export async function GET(request: NextRequest) {
             { headers: { "Cache-Control": "public, max-age=30" } },
           );
         }
+        apiWarning = "KLIPY no devolvió resultados válidos.";
+      } else {
+        apiWarning = `KLIPY respondió HTTP ${res.status}.`;
       }
     } else if (giphyKey) {
       const endpoint = query
-        ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(giphyKey)}&q=${encodeURIComponent(query)}&limit=18&rating=pg-13&lang=es`
-        : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(giphyKey)}&limit=18&rating=pg-13`;
+        ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(giphyKey)}&q=${encodeURIComponent(query)}&limit=24&rating=pg-13&lang=es`
+        : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(giphyKey)}&limit=24&rating=pg-13`;
 
       const res = await fetch(endpoint, {
         headers: { Accept: "application/json" },
@@ -167,16 +202,25 @@ export async function GET(request: NextRequest) {
             { headers: { "Cache-Control": "public, max-age=30" } },
           );
         }
+        apiWarning = "GIPHY no devolvió resultados válidos.";
+      } else {
+        apiWarning = `GIPHY respondió HTTP ${res.status}.`;
       }
     }
   } catch (error) {
     console.error("GIF search error, falling back to builtin catalog:", error);
+    apiWarning = "Error de red al consultar la API de GIFs.";
   } finally {
     clearTimeout(timeout);
   }
 
   return NextResponse.json(
-    { configured: true, provider: "builtin", items: searchBuiltinGifs(query) },
-    { headers: { "Cache-Control": "public, max-age=60" } },
+    {
+      configured: true,
+      provider: "builtin",
+      items: searchBuiltinGifs(query),
+      ...(apiWarning ? { warning: apiWarning } : {}),
+    },
+    { headers: { "Cache-Control": "no-store" } },
   );
 }
