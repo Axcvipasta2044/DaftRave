@@ -16,7 +16,7 @@ import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react"
 import type { TypingUser } from "@/hooks/useRoom";
 import { compressChatImageFile } from "@/lib/media/compressImage";
 import { isValidGifUrl, type GifResultItem } from "@/lib/media/gifs";
-import type { ChatMessage, ChatReply, ConnectionStatus } from "@/types";
+import type { ChatMessage, ChatReply, ConnectionStatus, RoomUser } from "@/types";
 
 const EMOJI_GROUPS: Array<{ label: string; emojis: string[] }> = [
   {
@@ -83,6 +83,33 @@ function verifyMediaLoads(url: string, timeoutMs = 8000): Promise<boolean> {
   });
 }
 
+function renderMentionText(text: string, users: RoomUser[]) {
+  if (!text || users.length === 0) return text;
+  const names = [...new Set(users.map((user) => user.name).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+  if (names.length === 0) return text;
+
+  const escapedNames = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const mentionPattern = new RegExp(`@(?:${escapedNames.join("|")})(?=$|[^\\p{L}\\p{N}_])`, "giu");
+  const matches = [...text.matchAll(mentionPattern)];
+  if (matches.length === 0) return text;
+
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+  for (const match of matches) {
+    const index = match.index ?? 0;
+    if (index > cursor) nodes.push(text.slice(cursor, index));
+    nodes.push(
+      <span key={`${index}-${match[0]}`} className="font-semibold text-blue-bright">
+        {match[0]}
+      </span>,
+    );
+    cursor = index + match[0].length;
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return nodes;
+}
+
 function ChatMediaPreview({
   src,
   isGif,
@@ -101,6 +128,7 @@ function ChatMediaPreview({
   useEffect(() => {
     const img = imgRef.current;
     if (!img) return;
+    setStatus("loading");
     if (img.complete) {
       if (img.naturalWidth > 0) {
         setStatus("loaded");
@@ -108,9 +136,11 @@ function ChatMediaPreview({
       } else {
         setStatus("error");
       }
-    } else {
-      setStatus("loading");
     }
+    const timeout = window.setTimeout(() => {
+      setStatus((current) => (current === "loading" ? "error" : current));
+    }, 12000);
+    return () => window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src, retryCount]);
 
@@ -179,6 +209,7 @@ function ChatMediaPreview({
 
 interface ChatPanelProps {
   messages: ChatMessage[];
+  users: RoomUser[];
   currentUserId: string;
   connectionStatus: ConnectionStatus;
   typingUsers?: TypingUser[];
@@ -195,6 +226,7 @@ interface ChatPanelProps {
 
 export function ChatPanel({
   messages,
+  users,
   currentUserId,
   connectionStatus,
   typingUsers = [],
@@ -221,6 +253,7 @@ export function ChatPanel({
   const [directGifInput, setDirectGifInput] = useState("");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -396,6 +429,26 @@ export function ChatPanel({
   function handleTextChange(nextValue: string) {
     setText(nextValue);
     onTypingChange?.(nextValue.trim().length > 0);
+    const atIndex = nextValue.lastIndexOf("@");
+    if (atIndex >= 0 && (atIndex === 0 || /\s/.test(nextValue.charAt(atIndex - 1)))) {
+      const query = nextValue.slice(atIndex + 1).trim();
+      setMentionQuery(query.length <= 24 ? query : null);
+    } else {
+      setMentionQuery(null);
+    }
+  }
+
+  function insertMention(user: RoomUser) {
+    const atIndex = text.lastIndexOf("@");
+    if (atIndex < 0) return;
+    const next = `${text.slice(0, atIndex)}@${user.name} `;
+    setText(next.slice(0, 500));
+    setMentionQuery(null);
+    onTypingChange?.(next.trim().length > 0);
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+      inputRef.current?.setSelectionRange(next.length, next.length);
+    });
   }
 
   function insertEmoji(emoji: string) {
@@ -536,6 +589,7 @@ export function ChatPanel({
     if (!message && !pendingImage) return;
     onSend(message, replyingTo ?? undefined, pendingImage, null);
     setText("");
+    setMentionQuery(null);
     setPendingImage(null);
     setImageError("");
     setReplyingTo(null);
@@ -707,7 +761,9 @@ export function ChatPanel({
                         />
                       )}
                       {message.text && (
-                        <p className="whitespace-pre-wrap break-words">{message.text}</p>
+                        <p className="whitespace-pre-wrap break-words">
+                          {renderMentionText(message.text, users)}
+                        </p>
                       )}
                     </div>
                     <button
@@ -976,6 +1032,41 @@ export function ChatPanel({
             onChange={handleFileSelect}
             className="hidden"
           />
+
+          {mentionQuery !== null &&
+            users.filter(
+              (user) =>
+                user.id !== currentUserId &&
+                user.name.toLowerCase().includes(mentionQuery.toLowerCase()),
+            ).length > 0 && (
+              <div className="absolute bottom-[58px] left-2 z-30 max-h-36 w-[220px] overflow-y-auto rounded-lg border border-[#263448] bg-[#0a1019] p-1 shadow-2xl">
+                {users
+                  .filter(
+                    (user) =>
+                      user.id !== currentUserId &&
+                      user.name.toLowerCase().includes(mentionQuery.toLowerCase()),
+                  )
+                  .slice(0, 6)
+                  .map((user) => (
+                    <button
+                      key={user.id}
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => insertMention(user)}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[#dce4ef] hover:bg-blue/15"
+                    >
+                      {user.avatar ? (
+                        <img src={user.avatar} alt="" className="h-5 w-5 rounded-full object-cover" />
+                      ) : (
+                        <span className="grid h-5 w-5 place-items-center rounded-full bg-blue/15 text-[9px] font-semibold text-blue-bright">
+                          {user.name.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <span className="truncate">@{user.name}</span>
+                    </button>
+                  ))}
+              </div>
+            )}
 
           <form onSubmit={submit} className="flex gap-1 p-2 sm:gap-1.5 sm:p-2.5">
             <button

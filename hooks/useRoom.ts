@@ -657,6 +657,14 @@ export function useRoom(
           subAdminIds: nextSubAdmins,
           users: nextUsers,
         });
+        const actorName =
+          presenceUsersRef.current.get(message.clientId ?? "")?.name ||
+          current.users.find((user) => user.id === message.clientId)?.name ||
+          "Alguien";
+        appendSystemMessage(
+          `${actorName} hizo a ${targetUser.name} Admin de la sala`,
+          `host-transfer:${message.clientId}:${targetUserId}:${Date.now()}`,
+        );
         setNotice(
           targetUserId === sessionUserId
             ? "Ahora eres el Admin de la sala."
@@ -698,6 +706,14 @@ export function useRoom(
           subAdminIds: nextSubAdmins,
           users: nextUsers,
         });
+        const actorName =
+          presenceUsersRef.current.get(message.clientId ?? "")?.name ||
+          current.users.find((user) => user.id === message.clientId)?.name ||
+          "Alguien";
+        appendSystemMessage(
+          `${actorName} ${enabled ? "nombró Sub-admin a" : "quitó el rol de Sub-admin a"} ${targetUser.name}`,
+          `subadmin:${message.clientId}:${targetUserId}:${enabled ? "on" : "off"}`,
+        );
         setNotice(
           targetUserId === sessionUserId
             ? enabled
@@ -721,6 +737,11 @@ export function useRoom(
           isPlaying: false,
         });
         setSync({ type: "pause", currentTime: 0, isPlaying: false, sentAt: now });
+        const actorName =
+          presenceUsersRef.current.get(message.clientId ?? "")?.name ||
+          current.users.find((user) => user.id === message.clientId)?.name ||
+          "Alguien";
+        appendSystemMessage(`${actorName} cambió el episodio de Crunchyroll`);
       } else if (message.name === "playback:action") {
         if (!["play", "pause", "seek"].includes(String(data.type))) return;
         if (
@@ -738,6 +759,20 @@ export function useRoom(
             : Date.now();
         lastPlaybackUpdateAtRef.current = sentAt;
         updateRoom({ ...current, currentTime: data.currentTime, isPlaying });
+        if (message.clientId !== sessionUserId) {
+          const actorName =
+            presenceUsersRef.current.get(message.clientId ?? "")?.name ||
+            current.users.find((user) => user.id === message.clientId)?.name ||
+            "Alguien";
+          appendSystemMessage(
+            type === "pause"
+              ? `${actorName} pausó el video`
+              : type === "play"
+                ? `${actorName} reanudó el video`
+                : `${actorName} movió el video a ${Math.max(0, Math.floor(data.currentTime))} segundos`,
+            `playback:${message.clientId}:${type}:${Math.floor(sentAt / 3500)}`,
+          );
+        }
 
         if (message.clientId !== sessionUserId) {
           setSync({ type, currentTime: data.currentTime, isPlaying, sentAt });
@@ -751,6 +786,14 @@ export function useRoom(
           return;
         }
         updateRoom({ ...current, playlist: [...current.playlist, data.videoId] });
+        const actorName =
+          presenceUsersRef.current.get(message.clientId ?? "")?.name ||
+          current.users.find((user) => user.id === message.clientId)?.name ||
+          "Alguien";
+        appendSystemMessage(
+          `${actorName} añadió un video a la cola: ${data.videoId}`,
+          `video-add:${message.clientId}:${data.videoId}`,
+        );
       } else if (message.name === "video:move") {
         if (!isVideoId(data.videoId) || !["up", "down"].includes(String(data.direction))) return;
         const index = current.playlist.indexOf(data.videoId);
@@ -759,6 +802,14 @@ export function useRoom(
         const playlist = [...current.playlist];
         [playlist[index], playlist[nextIndex]] = [playlist[nextIndex], playlist[index]];
         updateRoom({ ...current, playlist });
+        const actorName =
+          presenceUsersRef.current.get(message.clientId ?? "")?.name ||
+          current.users.find((user) => user.id === message.clientId)?.name ||
+          "Alguien";
+        appendSystemMessage(
+          `${actorName} movió un video ${data.direction === "up" ? "arriba" : "abajo"} en la cola`,
+          `video-move:${message.clientId}:${data.videoId}:${data.direction}`,
+        );
       } else if (message.name === "video:remove") {
         if (!canManageRoom(message.clientId, current) || !isVideoId(data.videoId)) return;
         if (!current.playlist.includes(data.videoId)) return;
@@ -766,6 +817,14 @@ export function useRoom(
           ...current,
           playlist: current.playlist.filter((videoId) => videoId !== data.videoId),
         });
+        const actorName =
+          presenceUsersRef.current.get(message.clientId ?? "")?.name ||
+          current.users.find((user) => user.id === message.clientId)?.name ||
+          "Alguien";
+        appendSystemMessage(
+          `${actorName} quitó un video de la cola: ${data.videoId}`,
+          `video-remove:${message.clientId}:${data.videoId}`,
+        );
       } else if (message.name === "video:select") {
         if (
           !canManageRoom(message.clientId, current) ||
@@ -791,6 +850,14 @@ export function useRoom(
           sentAt: now,
           videoId: data.videoId,
         });
+        const actorName =
+          presenceUsersRef.current.get(message.clientId ?? "")?.name ||
+          current.users.find((user) => user.id === message.clientId)?.name ||
+          "Alguien";
+        appendSystemMessage(
+          `${actorName} puso a reproducir el video ${data.videoId}`,
+          `video-select:${message.clientId}:${data.videoId}`,
+        );
       } else if (message.name === "chat:send") {
         const cleanText = typeof data.text === "string" ? data.text.trim() : "";
         const cleanImage = isValidImageDataUrl(data.image, MAX_CHAT_IMAGE_DATA_URL_LENGTH)

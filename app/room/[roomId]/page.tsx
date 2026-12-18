@@ -321,6 +321,7 @@ export default function RoomPage() {
           >
             <ChatPanel
               messages={room.messages}
+              users={room.users}
               currentUserId={userId}
               connectionStatus={connectionStatus}
               typingUsers={typingUsers}
