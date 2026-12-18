@@ -39,8 +39,8 @@ function toGifResult(entry: CatalogGifEntry): GifResultItem {
   return {
     id: entry.id,
     title: entry.title,
-    previewUrl: `https://media.giphy.com/media/${entry.id}/200w.gif`,
-    url: `https://media.giphy.com/media/${entry.id}/giphy.gif`,
+    previewUrl: `https://media.giphy.com/media/${entry.id}/200w.webp`,
+    url: `https://media.giphy.com/media/${entry.id}/200w.webp`,
   };
 }
 

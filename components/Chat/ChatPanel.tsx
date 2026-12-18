@@ -37,6 +37,11 @@ const EMOJI_GROUPS: Array<{ label: string; emojis: string[] }> = [
   },
 ];
 
+const gifSearchCache = new Map<
+  string,
+  { configured: boolean; provider: string | null; items: GifResultItem[] }
+>();
+
 const GIF_QUICK_TAGS = [
   { label: "Todos", query: "" },
   { label: "Risa", query: "risa" },
@@ -184,6 +189,17 @@ export function ChatPanel({
 
   useEffect(() => {
     if (!gifOpen) return;
+    const key = gifQuery.trim().toLowerCase();
+    const cached = gifSearchCache.get(key);
+    if (cached) {
+      setGifConfigured(cached.configured);
+      setGifProvider(cached.provider);
+      setGifItems(cached.items);
+      setGifError("");
+      setGifLoading(false);
+      return;
+    }
+
     let cancelled = false;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
@@ -201,9 +217,15 @@ export function ChatPanel({
           warning?: string;
         };
         if (cancelled) return;
-        setGifConfigured(data.configured !== false);
-        setGifProvider(data.provider ?? null);
-        setGifItems(Array.isArray(data.items) ? data.items : []);
+        const items = Array.isArray(data.items) ? data.items : [];
+        const configured = data.configured !== false;
+        const provider = data.provider ?? null;
+        if (!data.error && !data.warning) {
+          gifSearchCache.set(key, { configured, provider, items });
+        }
+        setGifConfigured(configured);
+        setGifProvider(provider);
+        setGifItems(items);
         if (data.error) setGifError(data.error);
         else if (data.warning) setGifError(data.warning);
       } catch (cause) {
@@ -213,7 +235,7 @@ export function ChatPanel({
       } finally {
         if (!cancelled) setGifLoading(false);
       }
-    }, gifQuery.trim() ? 350 : 0);
+    }, key ? 220 : 0);
 
     return () => {
       cancelled = true;
@@ -545,13 +567,18 @@ export function ChatPanel({
                             event.stopPropagation();
                             setLightboxMedia(mediaSrc);
                           }}
-                          className="mb-1.5 block overflow-hidden rounded-lg border border-white/10"
+                          className="mb-1 block overflow-hidden rounded-lg border border-white/10 bg-[#0d1420]"
                         >
                           <img
                             src={mediaSrc}
                             alt={message.gifUrl ? "GIF enviado en el chat" : "Foto enviada en el chat"}
                             loading="lazy"
-                            className="max-h-56 w-auto max-w-full rounded-lg object-contain"
+                            decoding="async"
+                            className={
+                              message.gifUrl
+                                ? "max-h-[156px] max-w-[205px] rounded-lg object-contain sm:max-h-[168px] sm:max-w-[220px]"
+                                : "max-h-[180px] max-w-[220px] rounded-lg object-contain"
+                            }
                           />
                         </button>
                       )}
@@ -759,6 +786,7 @@ export function ChatPanel({
                                 src={item.previewUrl}
                                 alt={item.title}
                                 loading="lazy"
+                                decoding="async"
                                 className="h-full w-full object-cover"
                               />
                             </button>
