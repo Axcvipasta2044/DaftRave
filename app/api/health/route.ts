@@ -9,9 +9,7 @@ export async function GET(request: NextRequest) {
   const apiKey = getAblyApiKey();
   const ablyConfigured = Boolean(apiKey);
   const signingSecretConfigured = Boolean(getSigningSecret());
-  const gifsConfigured = Boolean(
-    process.env.KLIPY_API_KEY?.trim() || process.env.GIPHY_API_KEY?.trim(),
-  );
+  const gifsConfigured = true;
   const checkAbly = request.nextUrl.searchParams.get("check") === "ably";
 
   let ablyReachable: boolean | undefined;

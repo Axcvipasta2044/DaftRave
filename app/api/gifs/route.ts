@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { searchBuiltinGifs } from "@/lib/media/gifCatalog";
 import { isValidGifUrl, type GifResultItem } from "@/lib/media/gifs";
 
 export const runtime = "nodejs";
@@ -118,8 +119,8 @@ export async function GET(request: NextRequest) {
 
   if (!klipyKey && !giphyKey) {
     return NextResponse.json(
-      { configured: false, provider: null, items: [] },
-      { headers: { "Cache-Control": "no-store" } },
+      { configured: true, provider: "builtin", items: searchBuiltinGifs(query) },
+      { headers: { "Cache-Control": "public, max-age=60" } },
     );
   }
 
@@ -137,46 +138,45 @@ export async function GET(request: NextRequest) {
         signal: controller.signal,
         cache: "no-store",
       });
-      if (!res.ok) {
-        return NextResponse.json(
-          { configured: true, provider: "klipy", items: [], error: `KLIPY respondió HTTP ${res.status}.` },
-          { status: 502, headers: { "Cache-Control": "no-store" } },
-        );
+      if (res.ok) {
+        const data = await res.json();
+        const items = parseKlipyItems(data);
+        if (items.length > 0 || query) {
+          return NextResponse.json(
+            { configured: true, provider: "klipy", items },
+            { headers: { "Cache-Control": "public, max-age=30" } },
+          );
+        }
       }
-      const data = await res.json();
-      return NextResponse.json(
-        { configured: true, provider: "klipy", items: parseKlipyItems(data) },
-        { headers: { "Cache-Control": "public, max-age=30" } },
-      );
-    }
+    } else if (giphyKey) {
+      const endpoint = query
+        ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(giphyKey)}&q=${encodeURIComponent(query)}&limit=18&rating=pg-13&lang=es`
+        : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(giphyKey)}&limit=18&rating=pg-13`;
 
-    const endpoint = query
-      ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(giphyKey!)}&q=${encodeURIComponent(query)}&limit=18&rating=pg-13&lang=es`
-      : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(giphyKey!)}&limit=18&rating=pg-13`;
-
-    const res = await fetch(endpoint, {
-      headers: { Accept: "application/json" },
-      signal: controller.signal,
-      cache: "no-store",
-    });
-    if (!res.ok) {
-      return NextResponse.json(
-        { configured: true, provider: "giphy", items: [], error: `GIPHY respondió HTTP ${res.status}.` },
-        { status: 502, headers: { "Cache-Control": "no-store" } },
-      );
+      const res = await fetch(endpoint, {
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const items = parseGiphyItems(data);
+        if (items.length > 0 || query) {
+          return NextResponse.json(
+            { configured: true, provider: "giphy", items },
+            { headers: { "Cache-Control": "public, max-age=30" } },
+          );
+        }
+      }
     }
-    const data = await res.json();
-    return NextResponse.json(
-      { configured: true, provider: "giphy", items: parseGiphyItems(data) },
-      { headers: { "Cache-Control": "public, max-age=30" } },
-    );
   } catch (error) {
-    console.error("GIF search error:", error);
-    return NextResponse.json(
-      { configured: true, items: [], error: "No se pudieron cargar los GIFs. Revisa tu conexión." },
-      { status: 502, headers: { "Cache-Control": "no-store" } },
-    );
+    console.error("GIF search error, falling back to builtin catalog:", error);
   } finally {
     clearTimeout(timeout);
   }
+
+  return NextResponse.json(
+    { configured: true, provider: "builtin", items: searchBuiltinGifs(query) },
+    { headers: { "Cache-Control": "public, max-age=60" } },
+  );
 }

@@ -38,12 +38,16 @@ const EMOJI_GROUPS: Array<{ label: string; emojis: string[] }> = [
 ];
 
 const GIF_QUICK_TAGS = [
-  { label: "Tendencias", query: "" },
+  { label: "Todos", query: "" },
+  { label: "Risa", query: "risa" },
   { label: "Anime", query: "anime" },
-  { label: "Risa", query: "laugh" },
+  { label: "Baile", query: "baile" },
+  { label: "Palomitas", query: "palomitas" },
   { label: "Wow", query: "wow" },
-  { label: "Aplausos", query: "clap" },
-  { label: "Baile", query: "dance" },
+  { label: "Aplausos", query: "aplausos" },
+  { label: "Triste", query: "triste" },
+  { label: "Fuego", query: "fuego" },
+  { label: "Hola", query: "hola" },
 ];
 
 function formatTypingLabel(typingUsers: TypingUser[]): string {
@@ -725,7 +729,7 @@ export function ChatPanel({
                       <p className="py-8 text-center text-xs text-rose-300">{gifError}</p>
                     ) : gifItems.length === 0 ? (
                       <p className="py-8 text-center text-xs text-muted">
-                        No encontramos GIFs con esa búsqueda.
+                        No encontramos GIFs con esa búsqueda. Prueba con Risa, Anime, Baile o Palomitas.
                       </p>
                     ) : (
                       <div className="grid grid-cols-3 gap-1.5">
