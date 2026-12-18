@@ -16,9 +16,21 @@ html, body {
   overflow-x: clip;
   background: #05070b;
 }
-body { min-height: 100vh; }
+body { min-height: 100vh; min-height: 100dvh; }
 button, input, textarea { font: inherit; }
 button { cursor: pointer; }
+
+.safe-area-x {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+
+@media (min-width: 640px) {
+  .safe-area-x {
+    padding-left: max(1.5rem, env(safe-area-inset-left));
+    padding-right: max(1.5rem, env(safe-area-inset-right));
+  }
+}
 
 .panel {
   border: 1px solid #1c2838;

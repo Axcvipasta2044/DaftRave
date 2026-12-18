@@ -5,6 +5,7 @@ import { ArrowRight, Camera, Link2, Puzzle, Radio, Tv, Users, X, Youtube } from 
 import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
+import { PwaInstallButton } from "@/components/PwaInstallButton";
 import {
   compressAvatarFile,
   isValidImageDataUrl,
@@ -143,7 +144,7 @@ export default function HomePage() {
   const isCrunchyroll = platform === "crunchyroll";
 
   return (
-    <main className="relative min-h-screen w-full overflow-x-clip bg-ink px-4 text-white sm:px-6">
+    <main className="safe-area-x relative min-h-[100dvh] w-full overflow-x-clip bg-ink pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-white">
       <header className="mx-auto flex h-[72px] w-full max-w-6xl items-center gap-3 sm:h-[82px]">
         <Link href="/" className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-blue/30 bg-blue/10 text-blue-bright">
@@ -178,6 +179,7 @@ export default function HomePage() {
           <p className="mt-4 max-w-lg text-sm leading-6 text-muted sm:mt-6 sm:text-lg sm:leading-7">
             Disfruta YouTube y Crunchyroll con tus amigos, estés donde estés. Crea una sala, comparte el código y dale al play.
           </p>
+          <PwaInstallButton />
           <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2.5 text-xs text-[#a2afc2] sm:mt-9">
             <span className="flex items-center gap-2">
               <Youtube size={15} className="shrink-0 text-blue-bright" /> YouTube oficial

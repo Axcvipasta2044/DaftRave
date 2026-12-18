@@ -225,7 +225,7 @@ export default function RoomPage() {
       : undefined;
 
   return (
-    <main className="min-h-screen w-full overflow-x-clip bg-ink text-white">
+    <main className="safe-area-x min-h-[100dvh] w-full overflow-x-clip bg-ink pb-[env(safe-area-inset-bottom)] text-white">
       <RoomHeader
         roomName={room.name}
         roomId={room.roomId}

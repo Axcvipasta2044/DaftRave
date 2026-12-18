@@ -7,6 +7,15 @@ export const metadata: Metadata = {
     template: "%s · daftRave",
   },
   description: "Disfruta YouTube sincronizado con tus amigos, estés donde estés.",
+  applicationName: "daftRave",
+  appleWebApp: {
+    capable: true,
+    title: "daftRave",
+    statusBarStyle: "black-translucent",
+  },
+  icons: {
+    apple: "/pwa-192.png",
+  },
   openGraph: {
     title: "daftRave — Watch together",
     description: "Crea una sala, comparte el código y disfruta YouTube sincronizado en tiempo real.",
@@ -23,6 +32,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   interactiveWidget: "resizes-content",
   themeColor: "#05070B",
 };
