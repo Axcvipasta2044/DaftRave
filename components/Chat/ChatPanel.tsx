@@ -96,6 +96,23 @@ function ChatMediaPreview({
 }) {
   const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [retryCount, setRetryCount] = useState(0);
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (!img) return;
+    if (img.complete) {
+      if (img.naturalWidth > 0) {
+        setStatus("loaded");
+        onLoaded();
+      } else {
+        setStatus("error");
+      }
+    } else {
+      setStatus("loading");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src, retryCount]);
 
   if (status === "error") {
     return (
@@ -132,10 +149,11 @@ function ChatMediaPreview({
         </div>
       )}
       <img
+        ref={imgRef}
         key={`${src}-${retryCount}`}
         src={src}
         alt={isGif ? "GIF enviado en el chat" : "Foto enviada en el chat"}
-        loading="lazy"
+        loading="eager"
         decoding="async"
         onLoad={(event) => {
           const img = event.currentTarget;
@@ -147,11 +165,13 @@ function ChatMediaPreview({
           }
         }}
         onError={() => setStatus("error")}
-        className={`${status === "loading" ? "hidden" : "block"} ${
-          isGif
-            ? "max-h-[156px] max-w-[205px] rounded-lg object-contain sm:max-h-[168px] sm:max-w-[220px]"
-            : "max-h-[180px] max-w-[220px] rounded-lg object-contain"
-        }`}
+        className={
+          status === "loading"
+            ? "pointer-events-none absolute inset-0 h-full w-full opacity-0"
+            : isGif
+              ? "block max-h-[156px] max-w-[205px] rounded-lg object-contain sm:max-h-[168px] sm:max-w-[220px]"
+              : "block max-h-[180px] max-w-[220px] rounded-lg object-contain"
+        }
       />
     </button>
   );
