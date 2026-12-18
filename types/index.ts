@@ -48,6 +48,7 @@ export interface RoomSnapshot {
   crunchyrollUrl?: string | null;
   currentTime: number;
   isPlaying: boolean;
+  competition?: RoomCompetition | null;
 }
 
 export interface PlaybackSync {
@@ -56,6 +57,24 @@ export interface PlaybackSync {
   isPlaying: boolean;
   sentAt: number;
   videoId?: string | null;
+}
+
+export interface CompetitionEntry {
+  videoId: string;
+  submittedById: string;
+  submittedByName: string;
+  votes: Record<string, number>;
+}
+
+export interface RoomCompetition {
+  id: string;
+  type: "music" | "video";
+  status: "active" | "finished";
+  startedBy: string;
+  startedAt: number;
+  endedAt?: number;
+  winnerVideoId?: string | null;
+  entries: CompetitionEntry[];
 }
 
 export interface RoomSession {

@@ -5,6 +5,7 @@ import { AlertCircle, ArrowRight, Loader2, Radio, RefreshCw } from "lucide-react
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ChatPanel } from "@/components/Chat/ChatPanel";
+import { CompetitionPanel } from "@/components/Competition/CompetitionPanel";
 import { Playlist } from "@/components/Playlist/Playlist";
 import { CrunchyrollPanel } from "@/components/Player/CrunchyrollPanel";
 import { YouTubePlayer } from "@/components/Player/YouTubePlayer";
@@ -67,6 +68,9 @@ export default function RoomPage() {
     sync,
     typingUsers,
     sendAction,
+    startCompetition,
+    voteCompetition,
+    endCompetition,
     addVideo,
     selectVideo,
     removeVideo,
@@ -335,15 +339,26 @@ export default function RoomPage() {
 
         <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2">
           {!isCrunchyroll && (
-            <Playlist
-              videos={room.playlist}
-              currentVideoId={room.videoId}
-              canManage={canManage}
-              onAdd={addVideo}
-              onSelect={selectVideo}
-              onMove={moveVideo}
-              onRemove={removeVideo}
-            />
+            <>
+              <CompetitionPanel
+                competition={room.competition}
+                currentUserId={userId}
+                isAdmin={isAdmin}
+                canVote={connectionStatus === "connected"}
+                onStart={startCompetition}
+                onVote={voteCompetition}
+                onEnd={endCompetition}
+              />
+              <Playlist
+                videos={room.playlist}
+                currentVideoId={room.videoId}
+                canManage={canManage}
+                onAdd={addVideo}
+                onSelect={selectVideo}
+                onMove={moveVideo}
+                onRemove={removeVideo}
+              />
+            </>
           )}
           <UserList
             users={room.users}

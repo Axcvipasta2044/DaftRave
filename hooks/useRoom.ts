@@ -27,8 +27,10 @@ import { isGuestClientId, isHostClientId, isValidRoomId } from "@/lib/room-valid
 import type {
   ChatMessage,
   ChatReply,
+  CompetitionEntry,
   ConnectionStatus,
   PlaybackSync,
+  RoomCompetition,
   RoomSnapshot,
   RoomUser,
 } from "@/types";
@@ -78,6 +80,99 @@ function canManageRoom(clientId: string | undefined | null, current: RoomSnapsho
   if (!clientId) return false;
   if (clientId === current.hostId) return true;
   return (current.subAdminIds ?? []).includes(clientId);
+}
+
+function isValidCompetition(value: unknown): value is RoomCompetition {
+  if (!value || typeof value !== "object") return false;
+  const competition = value as Record<string, unknown>;
+  if (
+    typeof competition.id !== "string" ||
+    !competition.id ||
+    competition.id.length > 64 ||
+    (competition.type !== "music" && competition.type !== "video") ||
+    (competition.status !== "active" && competition.status !== "finished") ||
+    typeof competition.startedBy !== "string" ||
+    competition.startedBy.length > 24 ||
+    typeof competition.startedAt !== "number" ||
+    !Number.isFinite(competition.startedAt) ||
+    !Array.isArray(competition.entries)
+  ) {
+    return false;
+  }
+  if (
+    competition.endedAt !== undefined &&
+    (typeof competition.endedAt !== "number" || !Number.isFinite(competition.endedAt))
+  ) {
+    return false;
+  }
+  if (
+    competition.winnerVideoId !== undefined &&
+    competition.winnerVideoId !== null &&
+    !isVideoId(competition.winnerVideoId)
+  ) {
+    return false;
+  }
+
+  const seenVideos = new Set<string>();
+  for (const rawEntry of competition.entries) {
+    if (!rawEntry || typeof rawEntry !== "object") return false;
+    const entry = rawEntry as Record<string, unknown>;
+    if (
+      !isVideoId(entry.videoId) ||
+      seenVideos.has(entry.videoId) ||
+      typeof entry.submittedById !== "string" ||
+      !isValidClientId(entry.submittedById) ||
+      typeof entry.submittedByName !== "string" ||
+      entry.submittedByName.length > 24 ||
+      !entry.votes ||
+      typeof entry.votes !== "object" ||
+      Array.isArray(entry.votes)
+    ) {
+      return false;
+    }
+    seenVideos.add(entry.videoId);
+    for (const [voterId, score] of Object.entries(entry.votes)) {
+      if (
+        !isValidClientId(voterId) ||
+        typeof score !== "number" ||
+        !Number.isInteger(score) ||
+        score < 0 ||
+        score > 100
+      ) {
+        return false;
+      }
+    }
+  }
+  if (
+    competition.winnerVideoId &&
+    !seenVideos.has(competition.winnerVideoId)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function getCompetitionWinner(entries: CompetitionEntry[]): string | null {
+  let winner: CompetitionEntry | null = null;
+  let winnerScoreTotal = 0;
+  let highestVoteCount = 0;
+
+  for (const entry of entries) {
+    const scores = Object.values(entry.votes);
+    if (scores.length === 0) continue;
+    const scoreTotal = scores.reduce((sum, score) => sum + score, 0);
+    const comparison = scoreTotal * highestVoteCount - winnerScoreTotal * scores.length;
+    if (
+      !winner ||
+      comparison > 0 ||
+      (comparison === 0 && scores.length > highestVoteCount)
+    ) {
+      winner = entry;
+      winnerScoreTotal = scoreTotal;
+      highestVoteCount = scores.length;
+    }
+  }
+  return winner?.videoId ?? null;
 }
 
 function sanitizeReply(value: unknown): ChatReply | undefined {
@@ -166,6 +261,13 @@ function isValidSnapshot(
   if (typeof candidate.isPlaying !== "boolean") return false;
   if (!Array.isArray(candidate.playlist) || !candidate.playlist.every(isVideoId)) return false;
   if (!Array.isArray(candidate.messages)) return false;
+  if (
+    candidate.competition !== undefined &&
+    candidate.competition !== null &&
+    !isValidCompetition(candidate.competition)
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -603,7 +705,87 @@ export function useRoom(
 
       if (!current) return;
 
-      if (message.name === "chat:typing") {
+      if (message.name === "competition:start") {
+        if (
+          message.clientId !== current.hostId ||
+          current.platform === "crunchyroll" ||
+          (data.type !== "music" && data.type !== "video") ||
+          typeof data.id !== "string" ||
+          !data.id.trim()
+        ) {
+          return;
+        }
+        const hostName =
+          presenceUsersRef.current.get(current.hostId)?.name ||
+          current.users.find((user) => user.id === current.hostId)?.name ||
+          "El Admin";
+        const competition: RoomCompetition = {
+          id: data.id.slice(0, 64),
+          type: data.type,
+          status: "active",
+          startedBy: hostName,
+          startedAt: Date.now(),
+          entries: [],
+        };
+        updateRoom({ ...current, competition });
+        appendSystemMessage(
+          `${hostName} inició una competencia de ${competition.type === "music" ? "música" : "videos"}`,
+          `competition-start:${competition.id}`,
+        );
+      } else if (message.name === "competition:vote") {
+        const competition = current.competition;
+        const voterId = message.clientId ?? "";
+        if (
+          !competition ||
+          competition.status !== "active" ||
+          data.competitionId !== competition.id ||
+          typeof data.videoId !== "string" ||
+          typeof data.scoreTenths !== "number" ||
+          !Number.isInteger(data.scoreTenths) ||
+          data.scoreTenths < 0 ||
+          data.scoreTenths > 100 ||
+          !isValidClientId(voterId) ||
+          !current.users.some((user) => user.id === voterId)
+        ) {
+          return;
+        }
+        const entryIndex = competition.entries.findIndex((entry) => entry.videoId === data.videoId);
+        if (entryIndex < 0) return;
+        const scoreTenths = data.scoreTenths;
+        const entries = competition.entries.map((entry, index) =>
+          index === entryIndex
+            ? { ...entry, votes: { ...entry.votes, [voterId]: scoreTenths } }
+            : entry,
+        );
+        updateRoom({ ...current, competition: { ...competition, entries } });
+      } else if (message.name === "competition:end") {
+        const competition = current.competition;
+        if (
+          message.clientId !== current.hostId ||
+          !competition ||
+          competition.status !== "active" ||
+          data.competitionId !== competition.id
+        ) {
+          return;
+        }
+        const winnerVideoId = getCompetitionWinner(competition.entries);
+        const winner = competition.entries.find((entry) => entry.videoId === winnerVideoId);
+        updateRoom({
+          ...current,
+          competition: {
+            ...competition,
+            status: "finished",
+            endedAt: Date.now(),
+            winnerVideoId,
+          },
+        });
+        appendSystemMessage(
+          winner
+            ? `Terminó la competencia: ganó el video de ${winner.submittedByName} (${winner.videoId})`
+            : "Terminó la competencia sin calificaciones; no hubo ganador.",
+          `competition-end:${competition.id}`,
+        );
+      } else if (message.name === "chat:typing") {
         const senderId = message.clientId ?? "";
         if (!senderId || senderId === sessionUserId) return;
         const isTyping = data.isTyping === true;
@@ -785,13 +967,40 @@ export function useRoom(
         ) {
           return;
         }
-        updateRoom({ ...current, playlist: [...current.playlist, data.videoId] });
         const actorName =
           presenceUsersRef.current.get(message.clientId ?? "")?.name ||
           current.users.find((user) => user.id === message.clientId)?.name ||
-          "Alguien";
+          (typeof data.userName === "string" && data.userName.trim()
+            ? data.userName.trim().slice(0, 24)
+            : "Alguien");
+        const competition = current.competition;
+        const competitionEntry =
+          competition?.status === "active" &&
+          isValidClientId(message.clientId ?? "") &&
+          !competition.entries.some((entry) => entry.videoId === data.videoId)
+            ? {
+                videoId: data.videoId,
+                submittedById: message.clientId ?? "",
+                submittedByName: actorName,
+                votes: {},
+              }
+            : null;
+        updateRoom({
+          ...current,
+          playlist: [...current.playlist, data.videoId],
+          ...(competitionEntry && competition
+            ? {
+                competition: {
+                  ...competition,
+                  entries: [...competition.entries, competitionEntry],
+                },
+              }
+            : {}),
+        });
         appendSystemMessage(
-          `${actorName} añadió un video a la cola: ${data.videoId}`,
+          competitionEntry
+            ? `${actorName} inscribió un video a la competencia: ${data.videoId}`
+            : `${actorName} añadió un video a la cola: ${data.videoId}`,
           `video-add:${message.clientId}:${data.videoId}`,
         );
       } else if (message.name === "video:move") {
@@ -1140,9 +1349,62 @@ export function useRoom(
     [publish],
   );
 
+  const startCompetition = useCallback(
+    (type: "music" | "video") => {
+      const current = roomRef.current;
+      if (!current || current.hostId !== userIdRef.current) {
+        setNotice("Solo el Admin puede iniciar una competencia.");
+        return;
+      }
+      if (current.platform === "crunchyroll") {
+        setNotice("Las competencias están disponibles solo en salas de YouTube.");
+        return;
+      }
+      if (current.competition?.status === "active") {
+        setNotice("Ya hay una competencia activa.");
+        return;
+      }
+      void publish("competition:start", { id: crypto.randomUUID(), type });
+    },
+    [publish],
+  );
+
+  const voteCompetition = useCallback(
+    (videoId: string, scoreTenths: number) => {
+      const competition = roomRef.current?.competition;
+      if (
+        !competition ||
+        competition.status !== "active" ||
+        !Number.isInteger(scoreTenths) ||
+        scoreTenths < 0 ||
+        scoreTenths > 100
+      ) {
+        return;
+      }
+      void publish("competition:vote", {
+        competitionId: competition.id,
+        videoId,
+        scoreTenths,
+      });
+    },
+    [publish],
+  );
+
+  const endCompetition = useCallback(() => {
+    const current = roomRef.current;
+    if (!current || current.hostId !== userIdRef.current) {
+      setNotice("Solo el Admin puede terminar la competencia.");
+      return;
+    }
+    if (current.competition?.status !== "active") return;
+    void publish("competition:end", { competitionId: current.competition.id });
+  }, [publish]);
+
   const addVideo = useCallback(
     (videoId: string) => {
-      if (isVideoId(videoId)) void publish("video:add", { videoId });
+      if (isVideoId(videoId)) {
+        void publish("video:add", { videoId, userName: displayNameRef.current });
+      }
     },
     [publish],
   );
@@ -1392,6 +1654,9 @@ export function useRoom(
     sync,
     typingUsers,
     sendAction,
+    startCompetition,
+    voteCompetition,
+    endCompetition,
     addVideo,
     selectVideo,
     removeVideo,
