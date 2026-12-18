@@ -177,8 +177,8 @@ export async function GET(request: NextRequest) {
   try {
     if (klipyKey) {
       const endpoint = query
-        ? `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/search?q=${encodeURIComponent(query)}&per_page=15&page=1&customer_id=daftrave&locale=es&content_filter=medium`
-        : `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/trending?per_page=15&page=1&customer_id=daftrave&locale=es&content_filter=medium`;
+        ? `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/search?q=${encodeURIComponent(query)}&per_page=15&page=1&customer_id=daftrave&locale=es&content_filter=high`
+        : `https://api.klipy.com/api/v1/${encodeURIComponent(klipyKey)}/gifs/trending?per_page=15&page=1&customer_id=daftrave&locale=es&content_filter=high`;
 
       const res = await fetch(endpoint, {
         headers: { Accept: "application/json" },
@@ -200,8 +200,8 @@ export async function GET(request: NextRequest) {
       }
     } else if (giphyKey) {
       const endpoint = query
-        ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(giphyKey)}&q=${encodeURIComponent(query)}&limit=15&rating=pg-13&lang=es`
-        : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(giphyKey)}&limit=15&rating=pg-13`;
+        ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(giphyKey)}&q=${encodeURIComponent(query)}&limit=15&rating=pg&lang=es`
+        : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(giphyKey)}&limit=15&rating=pg`;
 
       const res = await fetch(endpoint, {
         headers: { Accept: "application/json" },

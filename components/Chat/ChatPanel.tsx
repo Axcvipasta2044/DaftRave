@@ -64,6 +64,99 @@ function formatTypingLabel(typingUsers: TypingUser[]): string {
   return `${typingUsers[0].name}, ${typingUsers[1].name} y ${typingUsers.length - 2} más están escribiendo…`;
 }
 
+function verifyMediaLoads(url: string, timeoutMs = 8000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      img.onload = null;
+      img.onerror = null;
+      resolve(ok);
+    };
+    const timer = window.setTimeout(() => finish(false), timeoutMs);
+    img.onload = () => finish(img.naturalWidth > 0 && img.naturalHeight > 0);
+    img.onerror = () => finish(false);
+    img.src = url;
+  });
+}
+
+function ChatMediaPreview({
+  src,
+  isGif,
+  onOpen,
+  onLoaded,
+}: {
+  src: string;
+  isGif: boolean;
+  onOpen: () => void;
+  onLoaded: () => void;
+}) {
+  const [status, setStatus] = useState<"loading" | "loaded" | "error">("loading");
+  const [retryCount, setRetryCount] = useState(0);
+
+  if (status === "error") {
+    return (
+      <div className="mb-1 flex items-center gap-2 rounded-lg border border-white/10 bg-[#0d1420] px-2.5 py-2 text-[11px] text-muted">
+        <span>No se pudo cargar {isGif ? "el GIF" : "la foto"}.</span>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            setStatus("loading");
+            setRetryCount((c) => c + 1);
+          }}
+          className="rounded border border-blue/40 px-2 py-0.5 text-[10px] font-medium text-blue-bright hover:bg-blue/15"
+        >
+          Reintentar
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        if (status === "loaded") onOpen();
+      }}
+      className="relative mb-1 block overflow-hidden rounded-lg border border-white/10 bg-[#0d1420]"
+    >
+      {status === "loading" && (
+        <div className="flex h-[112px] w-[168px] items-center justify-center gap-1.5 text-[11px] text-muted">
+          <Loader2 size={14} className="animate-spin text-blue-bright" />
+          <span>Cargando {isGif ? "GIF" : "foto"}…</span>
+        </div>
+      )}
+      <img
+        key={`${src}-${retryCount}`}
+        src={src}
+        alt={isGif ? "GIF enviado en el chat" : "Foto enviada en el chat"}
+        loading="lazy"
+        decoding="async"
+        onLoad={(event) => {
+          const img = event.currentTarget;
+          if (img.naturalWidth > 0) {
+            setStatus("loaded");
+            onLoaded();
+          } else {
+            setStatus("error");
+          }
+        }}
+        onError={() => setStatus("error")}
+        className={`${status === "loading" ? "hidden" : "block"} ${
+          isGif
+            ? "max-h-[156px] max-w-[205px] rounded-lg object-contain sm:max-h-[168px] sm:max-w-[220px]"
+            : "max-h-[180px] max-w-[220px] rounded-lg object-contain"
+        }`}
+      />
+    </button>
+  );
+}
+
 interface ChatPanelProps {
   messages: ChatMessage[];
   currentUserId: string;
@@ -104,6 +197,7 @@ export function ChatPanel({
   const [gifConfigured, setGifConfigured] = useState<boolean | null>(null);
   const [gifProvider, setGifProvider] = useState<string | null>(null);
   const [gifError, setGifError] = useState("");
+  const [verifyingGifId, setVerifyingGifId] = useState<string | null>(null);
   const [directGifInput, setDirectGifInput] = useState("");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
@@ -299,18 +393,40 @@ export function ChatPanel({
     });
   }
 
-  function sendGif(url: string) {
-    if (!isValidGifUrl(url)) {
-      setGifError("Pega un enlace HTTPS válido de GIF (terminado en .gif o de KLIPY/GIPHY).");
+  async function sendGif(url: string, fallbackUrl?: string, itemId?: string) {
+    const trimmedUrl = url.trim();
+    if (!isValidGifUrl(trimmedUrl)) {
+      setGifError("Pega un enlace HTTPS válido de GIF (terminado en .gif/.webp o de KLIPY/GIPHY).");
       return;
     }
-    onSend(text.trim(), replyingTo ?? undefined, null, url);
-    setText("");
-    setReplyingTo(null);
-    setGifOpen(false);
-    setDirectGifInput("");
+
     setGifError("");
-    onTypingChange?.(false);
+    setVerifyingGifId(itemId ?? trimmedUrl);
+    try {
+      let verifiedUrl: string | null = null;
+      if (await verifyMediaLoads(trimmedUrl)) {
+        verifiedUrl = trimmedUrl;
+      } else if (fallbackUrl && fallbackUrl !== trimmedUrl && isValidGifUrl(fallbackUrl)) {
+        if (await verifyMediaLoads(fallbackUrl)) {
+          verifiedUrl = fallbackUrl;
+        }
+      }
+
+      if (!verifiedUrl) {
+        setGifError("Ese GIF no cargó bien. Prueba eligiendo otro.");
+        return;
+      }
+
+      onSend(text.trim(), replyingTo ?? undefined, null, verifiedUrl);
+      setText("");
+      setReplyingTo(null);
+      setGifOpen(false);
+      setDirectGifInput("");
+      setGifError("");
+      onTypingChange?.(false);
+    } finally {
+      setVerifyingGifId(null);
+    }
   }
 
   async function handleFileSelect(event: ChangeEvent<HTMLInputElement>) {
@@ -561,26 +677,14 @@ export function ChatPanel({
                         </button>
                       )}
                       {mediaSrc && (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setLightboxMedia(mediaSrc);
+                        <ChatMediaPreview
+                          src={mediaSrc}
+                          isGif={Boolean(message.gifUrl)}
+                          onOpen={() => setLightboxMedia(mediaSrc)}
+                          onLoaded={() => {
+                            if (isNearBottomRef.current) scrollChatToBottom(false);
                           }}
-                          className="mb-1 block overflow-hidden rounded-lg border border-white/10 bg-[#0d1420]"
-                        >
-                          <img
-                            src={mediaSrc}
-                            alt={message.gifUrl ? "GIF enviado en el chat" : "Foto enviada en el chat"}
-                            loading="lazy"
-                            decoding="async"
-                            className={
-                              message.gifUrl
-                                ? "max-h-[156px] max-w-[205px] rounded-lg object-contain sm:max-h-[168px] sm:max-w-[220px]"
-                                : "max-h-[180px] max-w-[220px] rounded-lg object-contain"
-                            }
-                          />
-                        </button>
+                        />
                       )}
                       {message.text && (
                         <p className="whitespace-pre-wrap break-words">{message.text}</p>
@@ -774,23 +878,32 @@ export function ChatPanel({
                           </p>
                         )}
                         <div className="grid grid-cols-3 gap-1.5">
-                          {gifItems.map((item) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => sendGif(item.url)}
-                              title={item.title}
-                              className="aspect-square overflow-hidden rounded-lg border border-white/5 bg-[#121a26] transition hover:border-blue-bright"
-                            >
-                              <img
-                                src={item.previewUrl}
-                                alt={item.title}
-                                loading="lazy"
-                                decoding="async"
-                                className="h-full w-full object-cover"
-                              />
-                            </button>
-                          ))}
+                          {gifItems.map((item) => {
+                            const isVerifying = verifyingGifId === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                disabled={Boolean(verifyingGifId)}
+                                onClick={() => void sendGif(item.url, item.previewUrl, item.id)}
+                                title={item.title}
+                                className="relative aspect-square overflow-hidden rounded-lg border border-white/5 bg-[#121a26] transition hover:border-blue-bright disabled:opacity-60"
+                              >
+                                <img
+                                  src={item.previewUrl}
+                                  alt={item.title}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="h-full w-full object-cover"
+                                />
+                                {isVerifying && (
+                                  <span className="absolute inset-0 grid place-items-center bg-black/60">
+                                    <Loader2 size={18} className="animate-spin text-blue-bright" />
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
                         </div>
                         {gifProvider && (
                           <p className="mt-2 text-center text-[9px] uppercase tracking-wider text-[#65748a]">
@@ -823,10 +936,11 @@ export function ChatPanel({
                     />
                     <button
                       type="button"
-                      onClick={() => sendGif(directGifInput)}
-                      className="h-9 shrink-0 rounded-lg bg-blue px-3 text-xs font-semibold text-white hover:bg-blue-bright"
+                      disabled={Boolean(verifyingGifId)}
+                      onClick={() => void sendGif(directGifInput)}
+                      className="h-9 shrink-0 rounded-lg bg-blue px-3 text-xs font-semibold text-white hover:bg-blue-bright disabled:opacity-50"
                     >
-                      Enviar
+                      {verifyingGifId ? "Verificando…" : "Enviar"}
                     </button>
                   </div>
                   {gifError && <p className="mt-2 text-[11px] text-rose-300">{gifError}</p>}
