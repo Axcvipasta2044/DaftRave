@@ -47,7 +47,7 @@ export function RoomHeader({
   }
 
   return (
-    <header className="flex min-h-[68px] items-center justify-between gap-2 border-b border-[#172231] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] sm:min-h-[72px] sm:px-8">
+    <header className="flex min-h-[54px] items-center justify-between gap-2 border-b border-[#172231] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] sm:min-h-[72px] sm:px-8">
       <Link
         href="/"
         onClick={onLeave}

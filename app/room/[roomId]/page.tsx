@@ -228,7 +228,7 @@ export default function RoomPage() {
       : undefined;
 
   return (
-    <main className="safe-area-x min-h-[100dvh] w-full overflow-x-clip bg-ink pb-[env(safe-area-inset-bottom)] text-white">
+    <main className="room-page min-h-[100dvh] w-full overflow-x-clip bg-ink pb-[env(safe-area-inset-bottom)] text-white">
       <RoomHeader
         roomName={room.name}
         roomId={room.roomId}
@@ -236,18 +236,18 @@ export default function RoomPage() {
         onReconnect={reconnect}
         onLeave={leave}
       />
-      <div className="mx-auto grid max-w-[1600px] grid-cols-1 gap-3 p-3 sm:gap-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+      <div className="room-content mx-auto grid max-w-[1600px] grid-cols-1 gap-2 sm:gap-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
         <div
           style={keyboardSplitStyle}
           className={
             keyboardOpen
-              ? "fixed inset-x-0 z-40 flex flex-col gap-2 bg-ink p-2 lg:static lg:contents"
-              : "flex flex-col gap-3 sm:gap-4 lg:contents"
+              ? "mobile-watch-layout fixed inset-x-0 z-40 flex flex-col gap-1 bg-ink p-1 lg:static lg:contents"
+              : "mobile-watch-layout flex flex-col lg:contents"
           }
         >
           <div
-            className={`min-w-0 lg:col-start-1 lg:row-start-1 ${
-              keyboardOpen ? "shrink-0 space-y-1.5 lg:space-y-3" : "space-y-3"
+            className={`mobile-player-area min-w-0 lg:col-start-1 lg:row-start-1 ${
+              keyboardOpen ? "shrink-0 space-y-1 lg:space-y-3" : "space-y-2 lg:space-y-3"
             }`}
           >
             {!keyboardOpen && (
@@ -333,7 +333,7 @@ export default function RoomPage() {
           </div>
 
           <div
-            className={`min-w-0 lg:sticky lg:top-5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[calc(100vh-112px)] ${
+            className={`mobile-chat-area min-w-0 lg:sticky lg:top-5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[calc(100vh-112px)] ${
               keyboardOpen ? "min-h-0 flex-1" : ""
             }`}
           >

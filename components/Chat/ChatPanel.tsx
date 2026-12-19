@@ -605,7 +605,7 @@ export function ChatPanel({
     <>
       <aside
         className={`panel relative flex flex-col overflow-hidden lg:h-full lg:min-h-0 ${
-          compact ? "h-full min-h-0" : "h-[340px] sm:h-[400px]"
+          compact ? "h-full min-h-0" : "h-[min(38dvh,320px)] min-h-[220px] sm:h-[400px]"
         }`}
       >
         <div

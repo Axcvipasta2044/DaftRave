@@ -25,10 +25,39 @@ button { cursor: pointer; }
   padding-right: max(1rem, env(safe-area-inset-right));
 }
 
+.room-content {
+  padding-left: max(0px, env(safe-area-inset-left));
+  padding-right: max(0px, env(safe-area-inset-right));
+}
+
 @media (min-width: 640px) {
   .safe-area-x {
     padding-left: max(1.5rem, env(safe-area-inset-left));
     padding-right: max(1.5rem, env(safe-area-inset-right));
+  }
+}
+
+@media (max-width: 1023px) {
+  .mobile-watch-layout {
+    gap: 0;
+    overflow: hidden;
+    border: 1px solid #1c2838;
+    border-radius: 14px;
+    background: #0b1018;
+  }
+
+  .mobile-watch-layout .mobile-player-area > .panel,
+  .mobile-watch-layout .mobile-chat-area > .panel {
+    border: 0;
+    border-radius: 0;
+  }
+
+  .mobile-watch-layout .mobile-player-area {
+    padding: 0;
+  }
+
+  .mobile-watch-layout .mobile-chat-area {
+    border-top: 1px solid #1c2838;
   }
 }
 
