@@ -175,6 +175,16 @@ function getCompetitionWinner(entries: CompetitionEntry[]): string | null {
   return winner?.videoId ?? null;
 }
 
+function playbackActivityText(
+  userName: string,
+  type: PlaybackSync["type"],
+  currentTime: number,
+): string {
+  if (type === "pause") return `${userName} pausó el video`;
+  if (type === "play") return `${userName} reanudó el video`;
+  return `${userName} movió el video a ${Math.max(0, Math.floor(currentTime))} segundos`;
+}
+
 function sanitizeReply(value: unknown): ChatReply | undefined {
   if (!value || typeof value !== "object") return undefined;
   const candidate = value as Record<string, unknown>;
@@ -943,16 +953,19 @@ export function useRoom(
         updateRoom({ ...current, currentTime: data.currentTime, isPlaying });
         if (message.clientId !== sessionUserId) {
           const actorName =
+            (typeof data.userName === "string" && data.userName.trim()
+              ? data.userName.trim().slice(0, 24)
+              : "") ||
             presenceUsersRef.current.get(message.clientId ?? "")?.name ||
             current.users.find((user) => user.id === message.clientId)?.name ||
             "Alguien";
+          const actionId =
+            typeof data.actionId === "string" && data.actionId.trim()
+              ? data.actionId.trim().slice(0, 64)
+              : `${message.clientId}:${type}:${sentAt}`;
           appendSystemMessage(
-            type === "pause"
-              ? `${actorName} pausó el video`
-              : type === "play"
-                ? `${actorName} reanudó el video`
-                : `${actorName} movió el video a ${Math.max(0, Math.floor(data.currentTime))} segundos`,
-            `playback:${message.clientId}:${type}:${Math.floor(sentAt / 3500)}`,
+            playbackActivityText(actorName, type, data.currentTime),
+            `playback:${actionId}`,
           );
         }
 
@@ -1343,10 +1356,31 @@ export function useRoom(
   }, [roomId, displayName, attemptNonce, updateRoom, appendSystemMessage, publish, flushOutbox]);
 
   const sendAction = useCallback(
-    (type: PlaybackSync["type"], currentTime: number) => {
-      void publish("playback:action", { type, currentTime, sentAt: Date.now() });
+    async (type: PlaybackSync["type"], currentTime: number) => {
+      const current = roomRef.current;
+      const actorId = userIdRef.current;
+      const actorName =
+        presenceUsersRef.current.get(actorId)?.name ||
+        current?.users.find((user) => user.id === actorId)?.name ||
+        displayNameRef.current ||
+        "Alguien";
+      const actionId = crypto.randomUUID();
+      const sentAt = Date.now();
+      const published = await publish("playback:action", {
+        type,
+        currentTime,
+        sentAt,
+        actionId,
+        userName: actorName,
+      });
+      if (published) {
+        appendSystemMessage(
+          playbackActivityText(actorName, type, currentTime),
+          `playback:${actionId}`,
+        );
+      }
     },
-    [publish],
+    [publish, appendSystemMessage],
   );
 
   const startCompetition = useCallback(
