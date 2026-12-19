@@ -115,6 +115,10 @@ function messageMentionsUser(text: string, userName: string): boolean {
   return new RegExp(`@${escapedName}(?=$|[^\\p{L}\\p{N}_])`, "iu").test(text);
 }
 
+function messageMentionsRoomUser(text: string, users: RoomUser[]): boolean {
+  return users.some((user) => user.name && messageMentionsUser(text, user.name));
+}
+
 function ChatMediaPreview({
   src,
   isGif,
@@ -275,6 +279,7 @@ export function ChatPanel({
 
   useEffect(() => {
     function unlockNotificationAudio() {
+      if (typeof window.AudioContext === "undefined") return;
       if (!notificationAudioRef.current) {
         notificationAudioRef.current = new AudioContext();
       }
@@ -338,20 +343,17 @@ export function ChatPanel({
       navigator.vibrate(120);
     }
 
-    const incomingMessages = newMessages.filter(
+    const mentionedMessages = newMessages.filter(
       (message) =>
         message.kind !== "system" &&
         message.userId !== currentUserId &&
-        !message.pending,
+        !message.pending &&
+        messageMentionsRoomUser(message.text, users),
     );
     const audioContext = notificationAudioRef.current;
-    if (
-      incomingMessages.length > 0 &&
-      document.visibilityState === "hidden" &&
-      audioContext?.state === "running"
-    ) {
+    if (mentionedMessages.length > 0 && audioContext?.state === "running") {
       const startAt = audioContext.currentTime;
-      incomingMessages.forEach((_, index) => {
+      mentionedMessages.forEach((_, index) => {
         const oscillator = audioContext.createOscillator();
         const gain = audioContext.createGain();
         const toneStart = startAt + index * 0.16;
