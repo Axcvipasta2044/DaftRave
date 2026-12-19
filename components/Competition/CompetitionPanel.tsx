@@ -357,7 +357,7 @@ function VideoRatings({
                 Ver video
               </a>
             </p>
-            {canVote && (
+            {canVote && existingVote === undefined && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <label className="flex min-w-[150px] flex-1 items-center gap-2">
                   <span className="sr-only">Tu calificación para el video de {entry.submittedByName}</span>
@@ -382,6 +382,11 @@ function VideoRatings({
                   {existingVote === undefined ? "Enviar nota" : "Actualizar nota"}
                 </button>
               </div>
+            )}
+            {canVote && existingVote !== undefined && (
+              <p className="mt-2 text-[10px] font-medium text-emerald-300">
+                Ya votaste: {(existingVote / 10).toFixed(1)}/10 · el voto no se puede cambiar.
+              </p>
             )}
           </li>
         );

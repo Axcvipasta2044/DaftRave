@@ -888,6 +888,7 @@ export function useRoom(
         }
         const entryIndex = competition.entries.findIndex((entry) => entry.videoId === data.videoId);
         if (entryIndex < 0) return;
+        if (competition.entries[entryIndex].votes[voterId] !== undefined) return;
         const scoreTenths = data.scoreTenths;
         const entries = competition.entries.map((entry, index) =>
           index === entryIndex
