@@ -57,6 +57,9 @@ export function CompetitionPanel({
 
   if (!competition || competition.status === "finished") {
     const finishedCompetition = competition?.status === "finished" ? competition : null;
+    const finalStandings = finishedCompetition
+      ? [...finishedCompetition.entries].sort(compareEntries)
+      : [];
     const winner = finishedCompetition
       ? finishedCompetition.entries.find((entry) => entry.videoId === finishedCompetition.winnerVideoId) ??
         null
@@ -82,8 +85,14 @@ export function CompetitionPanel({
                 <p className="mt-1 text-xs text-[#cbd6e5]">No hubo calificaciones para elegir un ganador.</p>
               )}
             </div>
+            <div className="mt-4 flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-[#dce4ef]">Clasificación final</h3>
+              <span className="text-[10px] text-muted">
+                {finalStandings.length} {finalStandings.length === 1 ? "participante" : "participantes"}
+              </span>
+            </div>
             <Leaderboard
-              entries={finishedCompetition.entries}
+              entries={finalStandings}
               currentUserId={currentUserId}
               canVote={false}
               draftScores={draftScores}
