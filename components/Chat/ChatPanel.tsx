@@ -110,6 +110,11 @@ function renderMentionText(text: string, users: RoomUser[]) {
   return nodes;
 }
 
+function messageMentionsUser(text: string, userName: string): boolean {
+  const escapedName = userName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`@${escapedName}(?=$|[^\\p{L}\\p{N}_])`, "iu").test(text);
+}
+
 function ChatMediaPreview({
   src,
   isGif,
@@ -264,6 +269,8 @@ export function ChatPanel({
   const messageRefs = useRef(new Map<string, HTMLDivElement>());
   const isNearBottomRef = useRef(true);
   const prevCountRef = useRef(messages.length);
+  const previousMessageIdsRef = useRef(new Set(messages.map((message) => message.id)));
+  const mountedAtRef = useRef(Date.now());
 
   function handleScroll() {
     const list = listRef.current;
@@ -271,7 +278,7 @@ export function ChatPanel({
     const distanceFromBottom = list.scrollHeight - list.scrollTop - list.clientHeight;
     const nearBottom = distanceFromBottom < 80;
     isNearBottomRef.current = nearBottom;
-    if (nearBottom) setShowScrollBottom(false);
+    setShowScrollBottom(!nearBottom);
   }
 
   function scrollChatToBottom(smooth = true) {
@@ -288,6 +295,26 @@ export function ChatPanel({
   useEffect(() => {
     const prevCount = prevCountRef.current;
     prevCountRef.current = messages.length;
+    const previousMessageIds = previousMessageIdsRef.current;
+    const newMessages = messages.filter((message) => !previousMessageIds.has(message.id));
+    previousMessageIdsRef.current = new Set(messages.map((message) => message.id));
+
+    const currentUser = users.find((user) => user.id === currentUserId);
+    if (
+      currentUser &&
+      newMessages.some(
+        (message) =>
+          message.kind !== "system" &&
+          message.userId !== currentUserId &&
+          message.timestamp >= mountedAtRef.current &&
+          messageMentionsUser(message.text, currentUser.name),
+      ) &&
+      typeof navigator !== "undefined" &&
+      typeof navigator.vibrate === "function"
+    ) {
+      navigator.vibrate(120);
+    }
+
     if (messages.length === 0) return;
 
     const latest = messages[messages.length - 1];
@@ -299,7 +326,7 @@ export function ChatPanel({
     } else if (isNewMessage && latest?.kind !== "system") {
       setShowScrollBottom(true);
     }
-  }, [messages, currentUserId]);
+  }, [messages, currentUserId, users]);
 
   useEffect(() => {
     if (!compact) return;
@@ -786,9 +813,9 @@ export function ChatPanel({
             type="button"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => scrollChatToBottom(true)}
-            className="absolute bottom-[74px] left-1/2 z-10 -translate-x-1/2 rounded-full border border-blue/40 bg-[#0d1726]/95 px-3 py-1 text-[11px] font-medium text-blue-bright shadow-lg backdrop-blur transition hover:bg-blue/20"
+            className="absolute bottom-[74px] left-1/2 z-10 inline-flex min-h-10 -translate-x-1/2 items-center gap-1 rounded-full border border-blue/50 bg-[#0d1726]/95 px-3 py-1 text-[11px] font-semibold text-blue-bright shadow-lg backdrop-blur transition hover:bg-blue/20"
           >
-            ↓ Ver mensajes nuevos
+            <ChevronDown size={15} /> Bajar al final del chat
           </button>
         )}
 
