@@ -235,6 +235,12 @@ export default function RoomPage() {
   const activeTikTokPoll = room.tiktokGame?.entries.find(
     (entry) => entry.id === room.tiktokGame?.currentEntryId,
   );
+  const activeCompetitionPoll =
+    room.platform === "youtube" &&
+    room.competition?.status === "active" &&
+    room.videoId
+      ? room.competition.entries.find((entry) => entry.videoId === room.videoId)
+      : undefined;
   const bannerMessage = fatalError || notice;
   const keyboardSplitStyle =
     keyboardOpen && viewportHeight > 0
@@ -355,8 +361,9 @@ export default function RoomPage() {
                 sync={sync}
                 compact={keyboardOpen}
                 hasNextVideo={room.playlist.length > 0}
+                canControl={canManage}
                 onAction={sendAction}
-                onEnded={isAdmin ? playNextVideo : undefined}
+                onEnded={canManage ? playNextVideo : undefined}
                 onNextVideo={canManage ? playNextVideo : undefined}
                 onRequestSync={!isAdmin ? requestSync : undefined}
                 liveTimeRef={liveTimeRef}
@@ -385,6 +392,15 @@ export default function RoomPage() {
                       entry: activeTikTokPoll,
                       isAdmin,
                       onVote: voteTikTokAuthor,
+                    }
+                  : undefined
+              }
+              competitionPoll={
+                activeCompetitionPoll
+                  ? {
+                      entry: activeCompetitionPoll,
+                      canVote: connectionStatus === "connected",
+                      onVote: voteCompetition,
                     }
                   : undefined
               }

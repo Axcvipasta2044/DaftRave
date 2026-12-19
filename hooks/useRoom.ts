@@ -1272,7 +1272,10 @@ export function useRoom(
           "Alguien";
         appendSystemMessage(`${actorName} cambió el video de TikTok`);
       } else if (message.name === "playback:action") {
-        if (!["play", "pause", "seek"].includes(String(data.type))) return;
+        if (
+          !canManageRoom(message.clientId, current) ||
+          !["play", "pause", "seek"].includes(String(data.type))
+        ) return;
         if (
           typeof data.currentTime !== "number" ||
           !Number.isFinite(data.currentTime) ||

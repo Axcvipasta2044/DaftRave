@@ -16,7 +16,13 @@ import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react"
 import type { TypingUser } from "@/hooks/useRoom";
 import { compressChatImageFile } from "@/lib/media/compressImage";
 import { isValidGifUrl, type GifResultItem } from "@/lib/media/gifs";
-import type { ChatMessage, ChatReply, ConnectionStatus, RoomUser } from "@/types";
+import type {
+  ChatMessage,
+  ChatReply,
+  CompetitionEntry,
+  ConnectionStatus,
+  RoomUser,
+} from "@/types";
 import type { TikTokGameEntry, RoomTikTokGame } from "@/types";
 
 const EMOJI_GROUPS: Array<{ label: string; emojis: string[] }> = [
@@ -239,6 +245,11 @@ interface ChatPanelProps {
     isAdmin: boolean;
     onVote: (entryId: string, guessedId: string) => void;
   };
+  competitionPoll?: {
+    entry: CompetitionEntry;
+    canVote: boolean;
+    onVote: (videoId: string, scoreTenths: number) => void;
+  };
   onSend: (
     text: string,
     replyTo?: ChatReply,
@@ -257,6 +268,7 @@ export function ChatPanel({
   onInputFocusChange,
   onTypingChange,
   tiktokPoll,
+  competitionPoll,
   onSend,
 }: ChatPanelProps) {
   const [text, setText] = useState("");
@@ -278,6 +290,10 @@ export function ChatPanel({
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [competitionDraft, setCompetitionDraft] = useState<{
+    videoId: string;
+    score: number;
+  } | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -939,6 +955,61 @@ export function ChatPanel({
                 )}
               </div>
             )}
+          {competitionPoll && (
+            <div className="mx-1 my-2 rounded-xl border border-blue/30 bg-[#0d1726] p-3">
+              <p className="text-xs font-semibold text-blue-bright">
+                Encuesta · ¿Cuánto le das a este video?
+              </p>
+              <p className="mt-1 text-[10px] text-muted">
+                Video de {competitionPoll.entry.submittedByName}
+              </p>
+              {(() => {
+                const existingScore = competitionPoll.entry.votes[currentUserId];
+                const draftScore =
+                  (competitionDraft?.videoId === competitionPoll.entry.videoId
+                    ? competitionDraft.score
+                    : null) ??
+                  existingScore ??
+                  50;
+                return (
+                  <>
+                    <div className="mt-2 flex items-center gap-2">
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="1"
+                        value={draftScore}
+                        disabled={!competitionPoll.canVote}
+                        aria-label="Calificación del video de 0 a 10"
+                        onChange={(event) =>
+                          setCompetitionDraft({
+                            videoId: competitionPoll.entry.videoId,
+                            score: Number(event.target.value),
+                          })
+                        }
+                        className="h-2 min-w-0 flex-1 cursor-pointer accent-blue-bright disabled:cursor-not-allowed disabled:opacity-50"
+                      />
+                      <output className="w-10 text-right text-xs font-semibold tabular-nums text-blue-bright">
+                        {(draftScore / 10).toFixed(1)}
+                      </output>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!competitionPoll.canVote}
+                      onClick={() => {
+                        competitionPoll.onVote(competitionPoll.entry.videoId, draftScore);
+                        setCompetitionDraft(null);
+                      }}
+                      className="mt-2 min-h-9 w-full rounded-lg bg-blue px-3 text-xs font-semibold text-white transition hover:bg-blue-bright disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {existingScore === undefined ? "Enviar calificación" : "Actualizar calificación"}
+                    </button>
+                  </>
+                );
+              })()}
+            </div>
+          )}
         </div>
 
         {showScrollBottom && (

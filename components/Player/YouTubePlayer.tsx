@@ -23,6 +23,7 @@ interface YouTubePlayerProps {
   sync: PlaybackSync | null;
   compact?: boolean;
   hasNextVideo?: boolean;
+  canControl?: boolean;
   onAction: (type: PlaybackSync["type"], currentTime: number) => void;
   onEnded?: () => void;
   onNextVideo?: () => void;
@@ -35,6 +36,7 @@ export function YouTubePlayer({
   sync,
   compact = false,
   hasNextVideo = false,
+  canControl = false,
   onAction,
   onEnded,
   onNextVideo,
@@ -51,6 +53,7 @@ export function YouTubePlayer({
   const syncRef = useRef(sync);
   const onActionRef = useRef(onAction);
   const onEndedRef = useRef(onEnded);
+  const canControlRef = useRef(canControl);
   const suppressUntilRef = useRef(0);
   const lastEmittedStateRef = useRef<"play" | "pause" | null>(null);
 
@@ -69,6 +72,7 @@ export function YouTubePlayer({
   syncRef.current = sync;
   onActionRef.current = onAction;
   onEndedRef.current = onEnded;
+  canControlRef.current = canControl;
 
   const applySync = useCallback((state: PlaybackSync | null) => {
     const player = playerRef.current;
@@ -111,8 +115,8 @@ export function YouTubePlayer({
           videoId: initialVideoId ?? undefined,
           playerVars: {
             autoplay: 0,
-            controls: 1,
-            disablekb: 0,
+            controls: canControlRef.current ? 1 : 0,
+            disablekb: canControlRef.current ? 0 : 1,
             fs: 1,
             modestbranding: 1,
             origin: window.location.origin,
@@ -194,7 +198,7 @@ export function YouTubePlayer({
       endedHandledForRef.current = null;
       setReady(false);
     };
-  }, [applySync, liveTimeRef]);
+  }, [applySync, liveTimeRef, canControl]);
 
   useEffect(() => {
     const player = playerRef.current;
@@ -394,7 +398,7 @@ export function YouTubePlayer({
           compact ? "hidden lg:flex" : "flex"
         }`}
       >
-        <button
+        {canControl && <button
           type="button"
           onClick={() => perform("seek", Math.max(0, currentTime - 10))}
           disabled={!videoId || !ready}
@@ -402,8 +406,8 @@ export function YouTubePlayer({
           className="text-muted transition hover:text-white disabled:opacity-30"
         >
           <RotateCcw size={17} />
-        </button>
-        <button
+        </button>}
+        {canControl && <button
           type="button"
           onClick={() => perform(playing ? "pause" : "play")}
           disabled={!videoId || !ready}
@@ -411,8 +415,8 @@ export function YouTubePlayer({
           className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue text-white transition hover:bg-blue-bright disabled:opacity-40"
         >
           {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="ml-0.5" />}
-        </button>
-        <button
+        </button>}
+        {canControl && <button
           type="button"
           onClick={() => perform("seek", Math.min(duration || currentTime + 10, currentTime + 10))}
           disabled={!videoId || !ready}
@@ -420,7 +424,7 @@ export function YouTubePlayer({
           className="text-muted transition hover:text-white disabled:opacity-30"
         >
           <RotateCw size={17} />
-        </button>
+        </button>}
         {onNextVideo && hasNextVideo && (
           <button
             type="button"
@@ -436,7 +440,7 @@ export function YouTubePlayer({
         <span className="ml-1 min-w-[74px] text-[11px] tabular-nums text-muted">
           {formatTime(displayedTime)} / {formatTime(duration)}
         </span>
-        <input
+        {canControl && <input
           type="range"
           min={0}
           max={duration > 0 ? Math.floor(duration) : 0}
@@ -463,7 +467,12 @@ export function YouTubePlayer({
             }
           }}
           className="hidden h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-[#202b39] accent-blue disabled:cursor-default disabled:opacity-40 sm:block"
-        />
+        />}
+        {!canControl && (
+          <span className="ml-auto hidden text-[10px] text-muted sm:inline">
+            Solo Admin o Sub-admin controla el video
+          </span>
+        )}
         <div className="ml-auto flex items-center gap-2.5 sm:ml-0">
           {onRequestSync && (
             <button
