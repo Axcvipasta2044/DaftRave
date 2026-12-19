@@ -267,10 +267,33 @@ export function ChatPanel({
   const pickerContainerRef = useRef<HTMLDivElement>(null);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messageRefs = useRef(new Map<string, HTMLDivElement>());
+  const notificationAudioRef = useRef<AudioContext | null>(null);
   const isNearBottomRef = useRef(true);
   const prevCountRef = useRef(messages.length);
   const previousMessageIdsRef = useRef(new Set(messages.map((message) => message.id)));
   const mountedAtRef = useRef(Date.now());
+
+  useEffect(() => {
+    function unlockNotificationAudio() {
+      if (!notificationAudioRef.current) {
+        notificationAudioRef.current = new AudioContext();
+      }
+      if (notificationAudioRef.current.state === "suspended") {
+        void notificationAudioRef.current.resume().catch((error: unknown) => {
+          console.warn("Could not enable chat notification audio:", error);
+        });
+      }
+    }
+
+    document.addEventListener("pointerdown", unlockNotificationAudio);
+    document.addEventListener("keydown", unlockNotificationAudio);
+    return () => {
+      document.removeEventListener("pointerdown", unlockNotificationAudio);
+      document.removeEventListener("keydown", unlockNotificationAudio);
+      void notificationAudioRef.current?.close();
+      notificationAudioRef.current = null;
+    };
+  }, []);
 
   function handleScroll() {
     const list = listRef.current;
@@ -313,6 +336,34 @@ export function ChatPanel({
       typeof navigator.vibrate === "function"
     ) {
       navigator.vibrate(120);
+    }
+
+    const incomingMessages = newMessages.filter(
+      (message) =>
+        message.kind !== "system" &&
+        message.userId !== currentUserId &&
+        !message.pending,
+    );
+    const audioContext = notificationAudioRef.current;
+    if (
+      incomingMessages.length > 0 &&
+      document.visibilityState === "hidden" &&
+      audioContext?.state === "running"
+    ) {
+      const startAt = audioContext.currentTime;
+      incomingMessages.forEach((_, index) => {
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        const toneStart = startAt + index * 0.16;
+        oscillator.frequency.value = 880;
+        gain.gain.setValueAtTime(0.0001, toneStart);
+        gain.gain.exponentialRampToValueAtTime(0.12, toneStart + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, toneStart + 0.13);
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        oscillator.start(toneStart);
+        oscillator.stop(toneStart + 0.14);
+      });
     }
 
     if (messages.length === 0) return;
