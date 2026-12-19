@@ -10,6 +10,7 @@ interface TikTokGamePanelProps {
   users: RoomUser[];
   currentUserId: string;
   isAdmin: boolean;
+  canManage: boolean;
   onStart: (mode: RoomTikTokGame["mode"]) => void;
   onSubmit: (link: string) => void;
   onPlay: (entryId: string) => void;
@@ -92,6 +93,7 @@ export function TikTokGamePanel({
   users,
   currentUserId,
   isAdmin,
+  canManage,
   onStart,
   onSubmit,
   onPlay,
@@ -232,7 +234,7 @@ export function TikTokGamePanel({
               Video {game.entries.findIndex((entry) => entry.id === currentEntry.id) + 1}
               {currentEntry.phase === "voting" ? " · votación abierta" : " · en reproducción"}
             </p>
-            {(game.status === "active" && currentEntry.phase === "playing") && (
+            {canManage && game.status === "active" && currentEntry.phase === "playing" && (
               <button
                 type="button"
                 onClick={() => onVideoEnded(currentEntry.id)}
@@ -281,7 +283,7 @@ export function TikTokGamePanel({
                   ? ` · ${entry.submittedByName}`
                   : ""}
               </span>
-              {isAdmin && entry.phase === "queued" && (
+              {canManage && entry.phase === "queued" && (
                 <button
                   type="button"
                   onClick={() => onPlay(entry.id)}
@@ -297,7 +299,7 @@ export function TikTokGamePanel({
           ))
         )}
       </div>
-      {isAdmin && queuedEntry && !currentEntry && (
+      {canManage && queuedEntry && !currentEntry && (
         <button
           type="button"
           onClick={() => onPlay(queuedEntry.id)}

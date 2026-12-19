@@ -422,6 +422,7 @@ export default function RoomPage() {
               users={room.users}
               currentUserId={userId}
               isAdmin={isAdmin}
+              canManage={canManage}
               onStart={startTikTokGame}
               onSubmit={submitTikTokVideo}
               onPlay={playTikTokEntry}

@@ -965,7 +965,7 @@ export function useRoom(
         const game = current.tiktokGame;
         const entry = game?.entries.find((item) => item.id === data.entryId);
         if (
-          message.clientId !== current.hostId ||
+          !canManageRoom(message.clientId, current) ||
           !game ||
           game.status !== "active" ||
           !entry ||
@@ -985,7 +985,13 @@ export function useRoom(
       } else if (message.name === "tiktok-game:ended") {
         const game = current.tiktokGame;
         const entry = game?.entries.find((item) => item.id === data.entryId);
-        if (!game || game.status !== "active" || !entry || entry.phase !== "playing") return;
+        if (
+          !canManageRoom(message.clientId, current) ||
+          !game ||
+          game.status !== "active" ||
+          !entry ||
+          entry.phase !== "playing"
+        ) return;
         const hasEligibleVoters = current.users.some((user) => user.id !== entry.submittedById);
         updateRoom({
           ...current,
