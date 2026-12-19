@@ -1018,6 +1018,7 @@ export function useRoom(
           game.status !== "active" ||
           !entry ||
           entry.phase !== "voting" ||
+          voterId !== current.hostId ||
           entry.submittedById === voterId ||
           !isValidClientId(voterId) ||
           !current.users.some((user) => user.id === voterId) ||
@@ -1026,11 +1027,7 @@ export function useRoom(
           return;
         }
         const guesses = { ...entry.guesses, [voterId]: guessedId };
-        const allEligibleVoted =
-          game.mode === "quiz" &&
-          current.users
-            .filter((user) => user.id !== entry.submittedById)
-            .every((user) => guesses[user.id] !== undefined);
+        const revealAfterAdminVote = game.mode === "quiz";
         updateRoom({
           ...current,
           tiktokGame: {
@@ -1040,7 +1037,7 @@ export function useRoom(
                 ? {
                     ...item,
                     guesses,
-                    phase: allEligibleVoted ? "revealed" : item.phase,
+                    phase: revealAfterAdminVote ? "revealed" : item.phase,
                   }
                 : item,
             ),

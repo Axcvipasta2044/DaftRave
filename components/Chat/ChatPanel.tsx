@@ -236,6 +236,7 @@ interface ChatPanelProps {
   tiktokPoll?: {
     game: RoomTikTokGame;
     entry: TikTokGameEntry;
+    isAdmin: boolean;
     onVote: (entryId: string, guessedId: string) => void;
   };
   onSend: (
@@ -883,7 +884,9 @@ export function ChatPanel({
                 </p>
                 <p className="mt-1 text-[10px] text-muted">
                   {tiktokPoll.entry.phase === "voting"
-                    ? "Elige a un jugador. El Admin cerrará la votación."
+                    ? tiktokPoll.isAdmin
+                      ? "Elige a quién crees que compartió este video."
+                      : "El Admin está votando quién compartió este video."
                     : tiktokPoll.game.status === "finished" ||
                         (tiktokPoll.game.mode === "quiz" &&
                           tiktokPoll.entry.phase === "revealed")
@@ -899,6 +902,7 @@ export function ChatPanel({
                       ).length;
                       const currentGuess = tiktokPoll.entry.guesses[currentUserId];
                       const canVote =
+                        tiktokPoll.isAdmin &&
                         tiktokPoll.entry.phase === "voting" &&
                         currentUserId !== tiktokPoll.entry.submittedById;
                       const revealed =
@@ -929,6 +933,9 @@ export function ChatPanel({
                 </div>
                 {currentUserId === tiktokPoll.entry.submittedById && (
                   <p className="mt-2 text-[10px] text-muted">No puedes votar por tu propio video.</p>
+                )}
+                {!tiktokPoll.isAdmin && tiktokPoll.entry.phase === "voting" && (
+                  <p className="mt-2 text-[10px] text-muted">Solo el Admin puede enviar el voto.</p>
                 )}
               </div>
             )}

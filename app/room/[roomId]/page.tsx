@@ -383,6 +383,7 @@ export default function RoomPage() {
                   ? {
                       game: room.tiktokGame,
                       entry: activeTikTokPoll,
+                      isAdmin,
                       onVote: voteTikTokAuthor,
                     }
                   : undefined
