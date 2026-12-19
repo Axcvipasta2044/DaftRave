@@ -10,6 +10,7 @@ import type {
 } from "@ably/pubsub-device";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
+import { extractGoogleDriveFileId } from "@/lib/google-drive";
 import {
   isValidImageDataUrl,
   MAX_AVATAR_DATA_URL_LENGTH,
@@ -249,7 +250,8 @@ function isValidSnapshot(
   if (
     candidate.platform !== undefined &&
     candidate.platform !== "youtube" &&
-    candidate.platform !== "crunchyroll"
+    candidate.platform !== "crunchyroll" &&
+    candidate.platform !== "google-drive"
   ) {
     return false;
   }
@@ -258,6 +260,25 @@ function isValidSnapshot(
     candidate.crunchyrollUrl !== null &&
     (typeof candidate.crunchyrollUrl !== "string" ||
       !normalizeCrunchyrollUrl(candidate.crunchyrollUrl))
+  ) {
+    return false;
+  }
+  if (
+    candidate.driveFileId !== undefined &&
+    candidate.driveFileId !== null &&
+    (typeof candidate.driveFileId !== "string" ||
+      !extractGoogleDriveFileId(
+        `https://drive.google.com/file/d/${candidate.driveFileId}/view`,
+      ))
+  ) {
+    return false;
+  }
+  if (
+    candidate.platform === "google-drive" &&
+    (typeof candidate.driveFileId !== "string" ||
+      !extractGoogleDriveFileId(
+        `https://drive.google.com/file/d/${candidate.driveFileId}/view`,
+      ))
   ) {
     return false;
   }
@@ -613,11 +634,17 @@ export function useRoom(
           }));
       const normalized: RoomSnapshot = {
         ...snapshot,
-        platform: snapshot.platform === "crunchyroll" ? "crunchyroll" : "youtube",
+        platform:
+          snapshot.platform === "crunchyroll"
+            ? "crunchyroll"
+            : snapshot.platform === "google-drive"
+              ? "google-drive"
+              : "youtube",
         subAdminIds: subAdmins,
         crunchyrollUrl: snapshot.crunchyrollUrl
           ? normalizeCrunchyrollUrl(snapshot.crunchyrollUrl)
           : null,
+        driveFileId: snapshot.driveFileId ?? null,
         name: snapshot.name.slice(0, 48),
         messages: sanitizeMessages(snapshot.messages),
         users,
@@ -934,6 +961,27 @@ export function useRoom(
           current.users.find((user) => user.id === message.clientId)?.name ||
           "Alguien";
         appendSystemMessage(`${actorName} cambió el episodio de Crunchyroll`);
+      } else if (message.name === "drive:set-file") {
+        if (!canManageRoom(message.clientId, current) || typeof data.fileId !== "string") return;
+        const fileId = extractGoogleDriveFileId(
+          `https://drive.google.com/file/d/${data.fileId}/view`,
+        );
+        if (!fileId) return;
+        updateRoom({
+          ...current,
+          platform: "google-drive",
+          videoId: null,
+          driveFileId: fileId,
+          crunchyrollUrl: null,
+          currentTime: 0,
+          isPlaying: false,
+        });
+        setSync({ type: "pause", currentTime: 0, isPlaying: false, sentAt: Date.now() });
+        const actorName =
+          presenceUsersRef.current.get(message.clientId ?? "")?.name ||
+          current.users.find((user) => user.id === message.clientId)?.name ||
+          "Alguien";
+        appendSystemMessage(`${actorName} cambió el video de Google Drive`);
       } else if (message.name === "playback:action") {
         if (!["play", "pause", "seek"].includes(String(data.type))) return;
         if (
@@ -1390,7 +1438,7 @@ export function useRoom(
         setNotice("Solo el Admin puede iniciar una competencia.");
         return;
       }
-      if (current.platform === "crunchyroll") {
+      if (current.platform !== "youtube") {
         setNotice("Las competencias están disponibles solo en salas de YouTube.");
         return;
       }
@@ -1506,6 +1554,25 @@ export function useRoom(
         return;
       }
       void publish("crunchyroll:set-url", { url: normalizedUrl });
+    },
+    [publish],
+  );
+
+  const setGoogleDriveFile = useCallback(
+    (fileId: string) => {
+      const current = roomRef.current;
+      if (!current || !canManageRoom(userIdRef.current, current)) {
+        setNotice("Solo el Admin o un Sub-admin puede cambiar el video de Google Drive.");
+        return;
+      }
+      const normalizedFileId = extractGoogleDriveFileId(
+        `https://drive.google.com/file/d/${fileId}/view`,
+      );
+      if (!normalizedFileId) {
+        setNotice("Pega un enlace válido de un archivo de video de Google Drive.");
+        return;
+      }
+      void publish("drive:set-file", { fileId: normalizedFileId });
     },
     [publish],
   );
@@ -1695,6 +1762,7 @@ export function useRoom(
     selectVideo,
     removeVideo,
     setCrunchyrollUrl,
+    setGoogleDriveFile,
     setSubAdmin,
     transferHost,
     playNextVideo,

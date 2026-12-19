@@ -1,11 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Camera, Link2, Puzzle, Radio, Tv, Users, X, Youtube } from "lucide-react";
+import {
+  ArrowRight,
+  Camera,
+  HardDrive,
+  Link2,
+  Puzzle,
+  Radio,
+  Tv,
+  Users,
+  X,
+  Youtube,
+} from "lucide-react";
 import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
 import { PwaInstallButton } from "@/components/PwaInstallButton";
+import { extractGoogleDriveFileId } from "@/lib/google-drive";
 import {
   compressAvatarFile,
   isValidImageDataUrl,
@@ -76,6 +88,7 @@ export default function HomePage() {
 
     let videoId: string | null = null;
     let crunchyrollUrl: string | null = null;
+    let driveFileId: string | null = null;
 
     if (platform === "youtube") {
       videoId = extractYouTubeId(videoLink);
@@ -83,12 +96,18 @@ export default function HomePage() {
         setError("Pega un enlace válido de YouTube para iniciar la sala.");
         return;
       }
-    } else {
+    } else if (platform === "crunchyroll") {
       crunchyrollUrl = normalizeCrunchyrollUrl(videoLink);
       if (!crunchyrollUrl) {
         setError(
           "Pega un enlace válido de un episodio o serie de Crunchyroll (ej. crunchyroll.com/es/watch/...).",
         );
+        return;
+      }
+    } else {
+      driveFileId = extractGoogleDriveFileId(videoLink);
+      if (!driveFileId) {
+        setError("Pega un enlace válido de un archivo de video de Google Drive.");
         return;
       }
     }
@@ -118,6 +137,7 @@ export default function HomePage() {
         playlist: [],
         videoId,
         crunchyrollUrl,
+        driveFileId,
         currentTime: 0,
         isPlaying: false,
       };
@@ -142,6 +162,7 @@ export default function HomePage() {
   }
 
   const isCrunchyroll = platform === "crunchyroll";
+  const isGoogleDrive = platform === "google-drive";
 
   return (
     <main className="safe-area-x relative min-h-[100dvh] w-full overflow-x-clip bg-ink pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-white">
@@ -177,18 +198,21 @@ export default function HomePage() {
             <span className="text-blue-bright">Anywhere.</span>
           </h1>
           <p className="mt-4 max-w-lg text-sm leading-6 text-muted sm:mt-6 sm:text-lg sm:leading-7">
-            Disfruta YouTube y Crunchyroll con tus amigos, estés donde estés. Crea una sala, comparte el código y dale al play.
+            Disfruta YouTube, Crunchyroll y videos compartidos de Google Drive con tus amigos. Crea una sala, comparte el código y véanlos juntos.
           </p>
           <PwaInstallButton />
           <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2.5 text-xs text-[#a2afc2] sm:mt-9">
             <span className="flex items-center gap-2">
-              <Youtube size={15} className="shrink-0 text-blue-bright" /> YouTube oficial
+              <Youtube size={15} className="shrink-0 text-blue-bright" /> YouTube
             </span>
             <span className="flex items-center gap-2">
-              <Tv size={15} className="shrink-0 text-[#F47521]" /> Crunchyroll (con tu cuenta)
+              <Tv size={15} className="shrink-0 text-[#F47521]" /> Crunchyroll
             </span>
             <span className="flex items-center gap-2">
-              <Users size={15} className="shrink-0 text-blue-bright" /> Sincronizado
+              <HardDrive size={15} className="shrink-0 text-emerald-300" /> Google Drive
+            </span>
+            <span className="flex items-center gap-2">
+              <Users size={15} className="shrink-0 text-blue-bright" /> Salas compartidas
             </span>
             <span className="flex items-center gap-2">
               <Link2 size={15} className="shrink-0 text-blue-bright" /> Sin registro
@@ -205,24 +229,24 @@ export default function HomePage() {
           <div
             role="tablist"
             aria-label="Plataforma de video"
-            className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-[#1c2838] bg-[#070b11] p-1"
+            className="mt-4 grid grid-cols-3 gap-1 rounded-xl border border-[#1c2838] bg-[#070b11] p-1"
           >
             <button
               type="button"
               role="tab"
-              aria-selected={!isCrunchyroll}
+              aria-selected={platform === "youtube"}
               onClick={() => {
                 setPlatform("youtube");
                 setVideoLink("");
                 setError("");
               }}
               className={`flex h-10 items-center justify-center gap-2 rounded-lg text-xs font-semibold transition ${
-                !isCrunchyroll
+                platform === "youtube"
                   ? "bg-blue/20 text-white ring-1 ring-blue/60"
                   : "text-muted hover:text-white"
               }`}
             >
-              <Youtube size={15} className={!isCrunchyroll ? "text-[#ff5555]" : "text-muted"} />
+              <Youtube size={15} className={platform === "youtube" ? "text-[#ff5555]" : "text-muted"} />
               YouTube
             </button>
             <button
@@ -242,6 +266,25 @@ export default function HomePage() {
             >
               <Tv size={15} className={isCrunchyroll ? "text-[#F47521]" : "text-muted"} />
               Crunchyroll
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isGoogleDrive}
+              onClick={() => {
+                setPlatform("google-drive");
+                setVideoLink("");
+                setError("");
+              }}
+              className={`flex h-10 items-center justify-center gap-1 rounded-lg text-[11px] font-semibold transition sm:gap-2 sm:text-xs ${
+                isGoogleDrive
+                  ? "bg-emerald-400/15 text-white ring-1 ring-emerald-300/60"
+                  : "text-muted hover:text-white"
+              }`}
+            >
+              <HardDrive size={14} className={isGoogleDrive ? "text-emerald-300" : "text-muted"} />
+              <span className="hidden min-[380px]:inline">Google Drive</span>
+              <span className="min-[380px]:hidden">Drive</span>
             </button>
           </div>
 
@@ -293,7 +336,11 @@ export default function HomePage() {
               />
             </div>
             <label className="mt-4 block text-xs font-medium text-[#cbd6e5]" htmlFor="start-video">
-              {isCrunchyroll ? "Episodio de Crunchyroll" : "Video para empezar"}
+              {isCrunchyroll
+                ? "Episodio de Crunchyroll"
+                : isGoogleDrive
+                  ? "Video de Google Drive"
+                  : "Video para empezar"}
             </label>
             <input
               id="start-video"
@@ -303,7 +350,9 @@ export default function HomePage() {
               placeholder={
                 isCrunchyroll
                   ? "https://www.crunchyroll.com/es/watch/..."
-                  : "Pega un enlace de YouTube"
+                  : isGoogleDrive
+                    ? "https://drive.google.com/file/d/..."
+                    : "Pega un enlace de YouTube"
               }
               className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
             />
@@ -316,19 +365,29 @@ export default function HomePage() {
                 para sincronizar play, pausa y chat sobre Crunchyroll.
               </p>
             )}
+            {isGoogleDrive && (
+              <p className="mt-2 text-[11px] leading-4 text-[#a2afc2]">
+                El archivo debe compartirse como <strong>Cualquier persona con el enlace</strong>.
+                Cada persona usa los controles de Drive; la reproducción no se sincroniza automáticamente.
+              </p>
+            )}
             <button
               type="submit"
               disabled={busy}
               className={`mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-lg text-sm font-semibold text-white transition disabled:cursor-wait disabled:opacity-60 ${
                 isCrunchyroll
                   ? "bg-[#F47521] hover:bg-[#ff8a3d]"
-                  : "bg-blue hover:bg-blue-bright"
+                  : isGoogleDrive
+                    ? "bg-emerald-600 hover:bg-emerald-500"
+                    : "bg-blue hover:bg-blue-bright"
               }`}
             >
               {busy
                 ? "Conectando…"
                 : isCrunchyroll
                   ? "Crear sala de Crunchyroll"
+                  : isGoogleDrive
+                    ? "Crear sala de Google Drive"
                   : "Crear sala"}{" "}
               {!busy && <ArrowRight size={16} />}
             </button>

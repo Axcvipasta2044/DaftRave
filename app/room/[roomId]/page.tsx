@@ -8,6 +8,7 @@ import { ChatPanel } from "@/components/Chat/ChatPanel";
 import { CompetitionPanel } from "@/components/Competition/CompetitionPanel";
 import { Playlist } from "@/components/Playlist/Playlist";
 import { CrunchyrollPanel } from "@/components/Player/CrunchyrollPanel";
+import { GoogleDrivePanel } from "@/components/Player/GoogleDrivePanel";
 import { YouTubePlayer } from "@/components/Player/YouTubePlayer";
 import { RoomHeader } from "@/components/RoomHeader";
 import { UserList } from "@/components/UserList/UserList";
@@ -75,6 +76,7 @@ export default function RoomPage() {
     selectVideo,
     removeVideo,
     setCrunchyrollUrl,
+    setGoogleDriveFile,
     setSubAdmin,
     transferHost,
     playNextVideo,
@@ -218,6 +220,7 @@ export default function RoomPage() {
   const isSubAdmin = !isAdmin && (room.subAdminIds ?? []).includes(userId);
   const canManage = isAdmin || isSubAdmin;
   const isCrunchyroll = room.platform === "crunchyroll";
+  const isGoogleDrive = room.platform === "google-drive";
   const bannerMessage = fatalError || notice;
   const keyboardSplitStyle =
     keyboardOpen && viewportHeight > 0
@@ -280,9 +283,13 @@ export default function RoomPage() {
             {!keyboardOpen && (
               <div className="flex items-center justify-between px-1">
                 <h2 className="text-xs font-medium text-[#cbd6e5]">
-                  {isCrunchyroll ? "Sincronización Crunchyroll" : "Ahora en reproducción"}
+                  {isCrunchyroll
+                    ? "Sincronización Crunchyroll"
+                    : isGoogleDrive
+                      ? "Google Drive"
+                      : "Ahora en reproducción"}
                 </h2>
-                {!isCrunchyroll && (
+                {room.platform === "youtube" && (
                   <a href="#playlist" className="text-xs text-blue-bright hover:text-white">
                     Ver videos siguientes ({room.playlist.length})
                   </a>
@@ -302,6 +309,13 @@ export default function RoomPage() {
                 onChangeUrl={setCrunchyrollUrl}
                 onRequestSync={!isAdmin ? requestSync : undefined}
                 liveTimeRef={liveTimeRef}
+              />
+            ) : isGoogleDrive ? (
+              <GoogleDrivePanel
+                fileId={room.driveFileId ?? null}
+                canManage={canManage}
+                compact={keyboardOpen}
+                onChangeFile={setGoogleDriveFile}
               />
             ) : (
               <YouTubePlayer
@@ -338,7 +352,7 @@ export default function RoomPage() {
         </div>
 
         <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2">
-          {!isCrunchyroll && (
+          {room.platform === "youtube" && (
             <>
               <CompetitionPanel
                 competition={room.competition}
