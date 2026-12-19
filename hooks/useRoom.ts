@@ -116,6 +116,14 @@ function isValidCompetition(value: unknown): value is RoomCompetition {
   ) {
     return false;
   }
+  if (
+    competition.winnerUserId !== undefined &&
+    competition.winnerUserId !== null &&
+    (typeof competition.winnerUserId !== "string" ||
+      !isValidClientId(competition.winnerUserId))
+  ) {
+    return false;
+  }
 
   const seenVideos = new Set<string>();
   for (const rawEntry of competition.entries) {
@@ -227,6 +235,25 @@ function getCompetitionWinner(entries: CompetitionEntry[]): string | null {
     }
   }
   return winner?.videoId ?? null;
+}
+
+function getCompetitionWinnerUserId(entries: CompetitionEntry[]): string | null {
+  const scores = new Map<string, { total: number; count: number }>();
+  for (const entry of entries) {
+    const userScore = scores.get(entry.submittedById) ?? { total: 0, count: 0 };
+    for (const score of Object.values(entry.votes)) {
+      userScore.total += score;
+      userScore.count += 1;
+    }
+    scores.set(entry.submittedById, userScore);
+  }
+
+  return [...scores.entries()]
+    .filter(([, score]) => score.count > 0)
+    .sort(
+      ([, a], [, b]) =>
+        b.total * a.count - a.total * b.count || b.count - a.count,
+    )[0]?.[0] ?? null;
 }
 
 function playbackActivityText(
@@ -879,7 +906,10 @@ export function useRoom(
           return;
         }
         const winnerVideoId = getCompetitionWinner(competition.entries);
-        const winner = competition.entries.find((entry) => entry.videoId === winnerVideoId);
+        const winnerUserId = getCompetitionWinnerUserId(competition.entries);
+        const winner = competition.entries.find(
+          (entry) => entry.submittedById === winnerUserId,
+        );
         updateRoom({
           ...current,
           competition: {
@@ -887,11 +917,12 @@ export function useRoom(
             status: "finished",
             endedAt: Date.now(),
             winnerVideoId,
+            winnerUserId,
           },
         });
         appendSystemMessage(
-          winner
-            ? `Terminó la competencia: ganó el video de ${winner.submittedByName} (${winner.videoId})`
+          winner && winnerUserId
+            ? `Terminó la competencia: ganó ${winner.submittedByName} por promedio de sus videos`
             : "Terminó la competencia sin calificaciones; no hubo ganador.",
           `competition-end:${competition.id}`,
         );

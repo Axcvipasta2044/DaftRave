@@ -20,23 +20,43 @@ function averageScore(entry: CompetitionEntry): number | null {
   return scores.reduce((sum, score) => sum + score, 0) / scores.length / 10;
 }
 
-function compareEntries(a: CompetitionEntry, b: CompetitionEntry): number {
-  const scoresA = Object.values(a.votes);
-  const scoresB = Object.values(b.votes);
-  if (scoresA.length === 0 && scoresB.length === 0) return 0;
-  if (scoresA.length === 0) return 1;
-  if (scoresB.length === 0) return -1;
-  const totalA = scoresA.reduce((sum, score) => sum + score, 0);
-  const totalB = scoresB.reduce((sum, score) => sum + score, 0);
-  return (
-    totalB * scoresA.length -
-    totalA * scoresB.length ||
-    scoresB.length - scoresA.length
-  );
+interface UserStanding {
+  userId: string;
+  userName: string;
+  entries: CompetitionEntry[];
+  totalScore: number;
+  voteCount: number;
+  average: number | null;
 }
 
-function getWinner(entries: CompetitionEntry[]): CompetitionEntry | null {
-  return [...entries].sort(compareEntries).find((entry) => averageScore(entry) !== null) ?? null;
+function getUserStandings(entries: CompetitionEntry[]): UserStanding[] {
+  const standings = new Map<string, UserStanding>();
+  for (const entry of entries) {
+    const standing = standings.get(entry.submittedById) ?? {
+      userId: entry.submittedById,
+      userName: entry.submittedByName,
+      entries: [],
+      totalScore: 0,
+      voteCount: 0,
+      average: null,
+    };
+    standing.entries.push(entry);
+    for (const score of Object.values(entry.votes)) {
+      standing.totalScore += score;
+      standing.voteCount += 1;
+    }
+    standing.average =
+      standing.voteCount > 0
+        ? standing.totalScore / standing.voteCount / 10
+        : null;
+    standings.set(entry.submittedById, standing);
+  }
+  return [...standings.values()].sort((a, b) => {
+    if (a.average === null && b.average === null) return 0;
+    if (a.average === null) return 1;
+    if (b.average === null) return -1;
+    return b.average - a.average || b.voteCount - a.voteCount;
+  });
 }
 
 function formatPlace(position: number): string {
@@ -64,11 +84,17 @@ export function CompetitionPanel({
   if (!competition || competition.status === "finished") {
     const finishedCompetition = competition?.status === "finished" ? competition : null;
     const finalStandings = finishedCompetition
-      ? [...finishedCompetition.entries].sort(compareEntries)
+      ? getUserStandings(finishedCompetition.entries)
       : [];
     const winner = finishedCompetition
-      ? finishedCompetition.entries.find((entry) => entry.videoId === finishedCompetition.winnerVideoId) ??
-        null
+      ? finalStandings.find(
+          (standing) =>
+            standing.userId === finishedCompetition.winnerUserId ||
+            (!finishedCompetition.winnerUserId &&
+              standing.entries.some(
+                (entry) => entry.videoId === finishedCompetition.winnerVideoId,
+              )),
+        ) ?? null
       : null;
 
     return (
@@ -85,7 +111,7 @@ export function CompetitionPanel({
               </p>
               {winner ? (
                 <p className="mt-1 text-sm font-semibold text-white">
-                  Video de {winner.submittedByName} · {averageScore(winner)?.toFixed(1)}/10
+                  {winner.userName} · promedio de {winner.average?.toFixed(1)}/10
                 </p>
               ) : (
                 <p className="mt-1 text-xs text-[#cbd6e5]">No hubo calificaciones para elegir un ganador.</p>
@@ -97,15 +123,8 @@ export function CompetitionPanel({
                 {finalStandings.length} {finalStandings.length === 1 ? "participante" : "participantes"}
               </span>
             </div>
-            <Leaderboard
+            <UserLeaderboard
               entries={finalStandings}
-              currentUserId={currentUserId}
-              canVote={false}
-              draftScores={draftScores}
-              onDraftChange={(videoId, score) =>
-                setDraftScores((current) => ({ ...current, [videoId]: score }))
-              }
-              onVote={onVote}
             />
             {isAdmin && (
               <StartControls
@@ -134,8 +153,9 @@ export function CompetitionPanel({
     );
   }
 
-  const sortedEntries = [...competition.entries].sort(compareEntries);
-  const winner = getWinner(competition.entries);
+  const sortedEntries = [...competition.entries];
+  const standings = getUserStandings(competition.entries);
+  const winner = standings.find((standing) => standing.average !== null) ?? null;
 
   return (
     <section className="panel p-4">
@@ -158,8 +178,8 @@ export function CompetitionPanel({
         )}
       </div>
       <p className="mt-2 text-xs leading-5 text-muted">
-        Agrega un enlace de YouTube en la cola para competir. Todos pueden calificar cada video de
-        0.0 a 10.0; puedes cambiar tu nota mientras siga activa.
+        Cada participante puede agregar varios videos y todos califican cada uno de 0.0 a 10.0.
+        El leaderboard muestra el promedio de todas las calificaciones recibidas por usuario.
       </p>
       {sortedEntries.length === 0 ? (
         <div className="mt-3 rounded-lg border border-dashed border-[#263448] px-3 py-5 text-center text-xs text-muted">
@@ -171,11 +191,16 @@ export function CompetitionPanel({
             <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-300/20 bg-amber-300/5 px-3 py-2 text-xs">
               <Medal size={15} className="shrink-0 text-amber-300" />
               <span className="min-w-0 truncate text-[#dce4ef]">
-                Lidera {winner.submittedByName} · {averageScore(winner)?.toFixed(1)}/10
+                Lidera {winner.userName} · promedio de {winner.average?.toFixed(1)}/10
               </span>
             </div>
           )}
-          <Leaderboard
+          <h3 className="mt-4 text-xs font-semibold text-[#dce4ef]">Leaderboard por usuario</h3>
+          <UserLeaderboard entries={standings} />
+          <h3 className="mt-4 text-xs font-semibold text-[#dce4ef]">
+            Videos participantes y calificaciones
+          </h3>
+          <VideoRatings
             entries={sortedEntries}
             currentUserId={currentUserId}
             canVote={canVote}
@@ -240,7 +265,49 @@ function StartControls({
   );
 }
 
-function Leaderboard({
+function UserLeaderboard({ entries }: { entries: UserStanding[] }) {
+  return (
+    <ol className="mt-2 space-y-2">
+      {entries.map((standing, index) => (
+        <li
+          key={standing.userId}
+          className="rounded-xl border border-[#263448] bg-[#0a0f16] px-3 py-2.5"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 text-[11px] font-semibold text-[#a2afc2]">
+              {formatPlace(index + 1)}:
+            </span>
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#dce4ef]">
+              {standing.userName}
+            </span>
+            <span className="shrink-0 text-xs font-bold tabular-nums text-blue-bright">
+              {standing.average === null ? "Sin promedio" : `${standing.average.toFixed(1)}/10`}
+            </span>
+          </div>
+          <p className="mt-1 text-[10px] text-muted">
+            Promedio de {standing.voteCount} calificaciones · {standing.entries.length}{" "}
+            {standing.entries.length === 1 ? "video" : "videos"}
+          </p>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+            {standing.entries.map((entry) => (
+              <a
+                key={entry.videoId}
+                href={`https://www.youtube.com/watch?v=${entry.videoId}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[10px] text-blue-bright hover:text-white"
+              >
+                Ver video · {averageScore(entry)?.toFixed(1) ?? "—"}/10
+              </a>
+            ))}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function VideoRatings({
   entries,
   currentUserId,
   canVote,

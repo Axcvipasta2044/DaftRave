@@ -77,6 +77,7 @@ export interface RoomCompetition {
   startedAt: number;
   endedAt?: number;
   winnerVideoId?: string | null;
+  winnerUserId?: string | null;
   entries: CompetitionEntry[];
 }
 
