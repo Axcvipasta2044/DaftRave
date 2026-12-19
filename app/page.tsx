@@ -8,6 +8,7 @@ import {
   Link2,
   Puzzle,
   Radio,
+  Music2,
   Tv,
   Users,
   X,
@@ -25,6 +26,7 @@ import {
 } from "@/lib/media/compressImage";
 import { cacheRoom } from "@/lib/realtime/client";
 import { extractYouTubeId } from "@/lib/youtube";
+import { getTikTokVideoId } from "@/lib/tiktok";
 import type { RoomPlatform, RoomSnapshot } from "@/types";
 
 export default function HomePage() {
@@ -89,6 +91,7 @@ export default function HomePage() {
     let videoId: string | null = null;
     let crunchyrollUrl: string | null = null;
     let bilibiliVideoId: string | null = null;
+    let tiktokVideoId: string | null = null;
 
     if (platform === "youtube") {
       videoId = extractYouTubeId(videoLink);
@@ -104,13 +107,19 @@ export default function HomePage() {
         );
         return;
       }
-    } else {
+    } else if (platform === "bilibili") {
       const parsedVideo = extractBilibiliVideoId(videoLink);
       if (!parsedVideo) {
         setError("Pega un enlace válido de un video de Bilibili (bilibili.com/video/BV...).");
         return;
       }
       bilibiliVideoId = serializeBilibiliVideoId(parsedVideo);
+    } else {
+      tiktokVideoId = getTikTokVideoId(videoLink);
+      if (!tiktokVideoId) {
+        setError("Pega un enlace válido de un video de TikTok.");
+        return;
+      }
     }
 
     setBusy(true);
@@ -139,6 +148,7 @@ export default function HomePage() {
         videoId,
         crunchyrollUrl,
         bilibiliVideoId,
+        tiktokVideoId,
         currentTime: 0,
         isPlaying: false,
       };
@@ -164,6 +174,7 @@ export default function HomePage() {
 
   const isCrunchyroll = platform === "crunchyroll";
   const isBilibili = platform === "bilibili";
+  const isTikTok = platform === "tiktok";
 
   return (
     <main className="safe-area-x relative min-h-[100dvh] w-full overflow-x-clip bg-ink pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-white">
@@ -230,7 +241,7 @@ export default function HomePage() {
           <div
             role="tablist"
             aria-label="Plataforma de video"
-            className="mt-4 grid grid-cols-3 gap-1 rounded-xl border border-[#1c2838] bg-[#070b11] p-1"
+            className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-[#1c2838] bg-[#070b11] p-1 sm:grid-cols-4"
           >
             <button
               type="button"
@@ -286,6 +297,24 @@ export default function HomePage() {
               <Clapperboard size={14} className={isBilibili ? "text-emerald-300" : "text-muted"} />
               <span>Bilibili</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isTikTok}
+              onClick={() => {
+                setPlatform("tiktok");
+                setVideoLink("");
+                setError("");
+              }}
+              className={`flex h-10 items-center justify-center gap-1 rounded-lg text-[11px] font-semibold transition sm:gap-2 sm:text-xs ${
+                isTikTok
+                  ? "bg-pink-400/15 text-white ring-1 ring-pink-300/60"
+                  : "text-muted hover:text-white"
+              }`}
+            >
+              <Music2 size={14} className={isTikTok ? "text-pink-300" : "text-muted"} />
+              <span>TikTok</span>
+            </button>
           </div>
 
           <input
@@ -340,7 +369,9 @@ export default function HomePage() {
                 ? "Episodio de Crunchyroll"
                 : isBilibili
                   ? "Video de Bilibili"
-                  : "Video para empezar"}
+                  : isTikTok
+                    ? "Video de TikTok"
+                    : "Video para empezar"}
             </label>
             <input
               id="start-video"
@@ -352,7 +383,9 @@ export default function HomePage() {
                   ? "https://www.crunchyroll.com/es/watch/..."
                   : isBilibili
                     ? "https://www.bilibili.com/video/BV..."
-                    : "Pega un enlace de YouTube"
+                    : isTikTok
+                      ? "https://www.tiktok.com/@usuario/video/..."
+                      : "Pega un enlace de YouTube"
               }
               className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
             />
@@ -371,6 +404,12 @@ export default function HomePage() {
                 sincronizarse automáticamente.
               </p>
             )}
+            {isTikTok && (
+              <p className="mt-2 text-[11px] leading-4 text-[#a2afc2]">
+                El video se abre en el reproductor integrado. En la sala también encontrarás el
+                juego para adivinar quién compartió cada TikTok.
+              </p>
+            )}
             <button
               type="submit"
               disabled={busy}
@@ -379,7 +418,9 @@ export default function HomePage() {
                   ? "bg-[#F47521] hover:bg-[#ff8a3d]"
                   : isBilibili
                     ? "bg-emerald-600 hover:bg-emerald-500"
-                    : "bg-blue hover:bg-blue-bright"
+                    : isTikTok
+                      ? "bg-pink-600 hover:bg-pink-500"
+                      : "bg-blue hover:bg-blue-bright"
               }`}
             >
               {busy
@@ -388,7 +429,9 @@ export default function HomePage() {
                   ? "Crear sala de Crunchyroll"
                   : isBilibili
                     ? "Crear sala de Bilibili"
-                    : "Crear sala"}{" "}
+                    : isTikTok
+                      ? "Crear sala de TikTok"
+                      : "Crear sala"}{" "}
               {!busy && <ArrowRight size={16} />}
             </button>
           </form>

@@ -304,7 +304,8 @@ function isValidSnapshot(
     candidate.platform !== undefined &&
     candidate.platform !== "youtube" &&
     candidate.platform !== "crunchyroll" &&
-    candidate.platform !== "bilibili"
+    candidate.platform !== "bilibili" &&
+    candidate.platform !== "tiktok"
   ) {
     return false;
   }
@@ -328,6 +329,21 @@ function isValidSnapshot(
     candidate.platform === "bilibili" &&
     (typeof candidate.bilibiliVideoId !== "string" ||
       !parseBilibiliVideoId(candidate.bilibiliVideoId))
+  ) {
+    return false;
+  }
+  if (
+    candidate.tiktokVideoId !== undefined &&
+    candidate.tiktokVideoId !== null &&
+    (typeof candidate.tiktokVideoId !== "string" ||
+      getTikTokVideoId(candidate.tiktokVideoId) !== candidate.tiktokVideoId)
+  ) {
+    return false;
+  }
+  if (
+    candidate.platform === "tiktok" &&
+    (typeof candidate.tiktokVideoId !== "string" ||
+      !getTikTokVideoId(candidate.tiktokVideoId))
   ) {
     return false;
   }
@@ -701,6 +717,7 @@ export function useRoom(
           ? normalizeCrunchyrollUrl(snapshot.crunchyrollUrl)
           : null,
         bilibiliVideoId: snapshot.bilibiliVideoId ?? null,
+        tiktokVideoId: snapshot.tiktokVideoId ?? null,
         name: snapshot.name.slice(0, 48),
         messages: sanitizeMessages(snapshot.messages),
         users,
@@ -1231,6 +1248,26 @@ export function useRoom(
           current.users.find((user) => user.id === message.clientId)?.name ||
           "Alguien";
         appendSystemMessage(`${actorName} cambió el video de Bilibili`);
+      } else if (message.name === "tiktok:set-video") {
+        if (!canManageRoom(message.clientId, current) || typeof data.videoId !== "string") return;
+        const videoId = getTikTokVideoId(data.videoId);
+        if (!videoId) return;
+        updateRoom({
+          ...current,
+          platform: "tiktok",
+          videoId: null,
+          tiktokVideoId: videoId,
+          crunchyrollUrl: null,
+          bilibiliVideoId: null,
+          currentTime: 0,
+          isPlaying: false,
+        });
+        setSync({ type: "pause", currentTime: 0, isPlaying: false, sentAt: Date.now() });
+        const actorName =
+          presenceUsersRef.current.get(message.clientId ?? "")?.name ||
+          current.users.find((user) => user.id === message.clientId)?.name ||
+          "Alguien";
+        appendSystemMessage(`${actorName} cambió el video de TikTok`);
       } else if (message.name === "playback:action") {
         if (!["play", "pause", "seek"].includes(String(data.type))) return;
         if (
@@ -1895,6 +1932,23 @@ export function useRoom(
     [publish],
   );
 
+  const setTikTokVideo = useCallback(
+    (value: string) => {
+      const current = roomRef.current;
+      if (!current || !canManageRoom(userIdRef.current, current)) {
+        setNotice("Solo el Admin o un Sub-admin puede cambiar el video de TikTok.");
+        return;
+      }
+      const videoId = getTikTokVideoId(value);
+      if (!videoId) {
+        setNotice("Pega un enlace válido de un video de TikTok.");
+        return;
+      }
+      void publish("tiktok:set-video", { videoId });
+    },
+    [publish],
+  );
+
   const playNextVideo = useCallback(() => {
     const current = roomRef.current;
     if (!current || !canManageRoom(userIdRef.current, current)) return;
@@ -2088,6 +2142,7 @@ export function useRoom(
     removeVideo,
     setCrunchyrollUrl,
     setBilibiliVideo,
+    setTikTokVideo,
     setSubAdmin,
     transferHost,
     playNextVideo,

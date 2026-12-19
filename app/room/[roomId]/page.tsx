@@ -10,6 +10,7 @@ import { TikTokGamePanel } from "@/components/TikTok/TikTokGamePanel";
 import { Playlist } from "@/components/Playlist/Playlist";
 import { BilibiliPanel } from "@/components/Player/BilibiliPanel";
 import { CrunchyrollPanel } from "@/components/Player/CrunchyrollPanel";
+import { TikTokPlayer } from "@/components/Player/TikTokPlayer";
 import { YouTubePlayer } from "@/components/Player/YouTubePlayer";
 import { RoomHeader } from "@/components/RoomHeader";
 import { UserList } from "@/components/UserList/UserList";
@@ -85,6 +86,7 @@ export default function RoomPage() {
     removeVideo,
     setCrunchyrollUrl,
     setBilibiliVideo,
+    setTikTokVideo,
     setSubAdmin,
     transferHost,
     playNextVideo,
@@ -229,6 +231,7 @@ export default function RoomPage() {
   const canManage = isAdmin || isSubAdmin;
   const isCrunchyroll = room.platform === "crunchyroll";
   const isBilibili = room.platform === "bilibili";
+  const isTikTok = room.platform === "tiktok";
   const activeTikTokPoll = room.tiktokGame?.entries.find(
     (entry) => entry.id === room.tiktokGame?.currentEntryId,
   );
@@ -298,7 +301,9 @@ export default function RoomPage() {
                     ? "Sincronización Crunchyroll"
                     : isBilibili
                       ? "Bilibili"
-                      : "Ahora en reproducción"}
+                      : isTikTok
+                        ? "TikTok"
+                        : "Ahora en reproducción"}
                 </h2>
                 <div className="flex items-center gap-3">
                   {room.platform === "youtube" && (
@@ -335,6 +340,12 @@ export default function RoomPage() {
                 canManage={canManage}
                 compact={keyboardOpen}
                 onChangeVideo={setBilibiliVideo}
+              />
+            ) : isTikTok ? (
+              <TikTokPlayer
+                videoId={room.tiktokVideoId ?? null}
+                canManage={canManage}
+                onChangeVideo={setTikTokVideo}
               />
             ) : (
               <YouTubePlayer

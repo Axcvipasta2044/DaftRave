@@ -5,7 +5,7 @@ export type ConnectionStatus =
   | "disconnected"
   | "failed";
 
-export type RoomPlatform = "youtube" | "crunchyroll" | "bilibili";
+export type RoomPlatform = "youtube" | "crunchyroll" | "bilibili" | "tiktok";
 
 export interface RoomUser {
   id: string;
@@ -47,6 +47,7 @@ export interface RoomSnapshot {
   videoId: string | null;
   crunchyrollUrl?: string | null;
   bilibiliVideoId?: string | null;
+  tiktokVideoId?: string | null;
   currentTime: number;
   isPlaying: boolean;
   competition?: RoomCompetition | null;
