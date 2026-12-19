@@ -311,12 +311,14 @@ export default function RoomPage() {
                       Cola ({room.playlist.length})
                     </a>
                   )}
-                  <a
-                    href="#tiktok-game"
-                    className="rounded-full border border-blue/40 bg-blue/10 px-3 py-1.5 text-xs font-semibold text-blue-bright transition hover:border-blue/70 hover:bg-blue/20"
-                  >
-                    TikTok · Juegos
-                  </a>
+                  {isTikTok && (
+                    <a
+                      href="#tiktok-game"
+                      className="rounded-full border border-blue/40 bg-blue/10 px-3 py-1.5 text-xs font-semibold text-blue-bright transition hover:border-blue/70 hover:bg-blue/20"
+                    >
+                      TikTok · Juegos
+                    </a>
+                  )}
                 </div>
               </div>
             )}
@@ -377,7 +379,7 @@ export default function RoomPage() {
               onInputFocusChange={setChatFocused}
               onTypingChange={notifyTyping}
               tiktokPoll={
-                room.tiktokGame && activeTikTokPoll
+                isTikTok && room.tiktokGame && activeTikTokPoll
                   ? {
                       game: room.tiktokGame,
                       entry: activeTikTokPoll,
@@ -413,18 +415,20 @@ export default function RoomPage() {
               />
             </>
           )}
-          <TikTokGamePanel
-            game={room.tiktokGame}
-            users={room.users}
-            currentUserId={userId}
-            isAdmin={isAdmin}
-            onStart={startTikTokGame}
-            onSubmit={submitTikTokVideo}
-            onPlay={playTikTokEntry}
-            onVideoEnded={finishTikTokVideo}
-            onClosePoll={closeTikTokPoll}
-            onEnd={endTikTokGame}
-          />
+          {isTikTok && (
+            <TikTokGamePanel
+              game={room.tiktokGame}
+              users={room.users}
+              currentUserId={userId}
+              isAdmin={isAdmin}
+              onStart={startTikTokGame}
+              onSubmit={submitTikTokVideo}
+              onPlay={playTikTokEntry}
+              onVideoEnded={finishTikTokVideo}
+              onClosePoll={closeTikTokPoll}
+              onEnd={endTikTokGame}
+            />
+          )}
           <UserList
             users={room.users}
             currentUserId={userId}
