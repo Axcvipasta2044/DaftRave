@@ -1,37 +1,40 @@
 "use client";
 
-import { ExternalLink, HardDrive } from "lucide-react";
+import { Clapperboard, ExternalLink } from "lucide-react";
 import { FormEvent, useState } from "react";
 import {
-  buildGoogleDriveFileUrl,
-  buildGoogleDrivePreviewUrl,
-  extractGoogleDriveFileId,
-} from "@/lib/google-drive";
+  buildBilibiliEmbedUrl,
+  buildBilibiliVideoUrl,
+  extractBilibiliVideoId,
+  parseBilibiliVideoId,
+  serializeBilibiliVideoId,
+} from "@/lib/bilibili";
 
-interface GoogleDrivePanelProps {
-  fileId: string | null;
+interface BilibiliPanelProps {
+  videoId: string | null;
   canManage: boolean;
   compact?: boolean;
-  onChangeFile: (fileId: string) => void;
+  onChangeVideo: (videoId: string) => void;
 }
 
-export function GoogleDrivePanel({
-  fileId,
+export function BilibiliPanel({
+  videoId,
   canManage,
   compact = false,
-  onChangeFile,
-}: GoogleDrivePanelProps) {
+  onChangeVideo,
+}: BilibiliPanelProps) {
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
+  const parsedVideo = videoId ? parseBilibiliVideoId(videoId) : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const nextFileId = extractGoogleDriveFileId(link);
-    if (!nextFileId) {
-      setError("Pega un enlace válido de un archivo de video de Google Drive.");
+    const nextVideo = extractBilibiliVideoId(link);
+    if (!nextVideo) {
+      setError("Pega un enlace válido de un video de Bilibili (BV o av).");
       return;
     }
-    onChangeFile(nextFileId);
+    onChangeVideo(serializeBilibiliVideoId(nextVideo));
     setLink("");
     setError("");
   }
@@ -40,30 +43,21 @@ export function GoogleDrivePanel({
     <section className="panel overflow-hidden">
       <div className={`border-b border-[#1c2838] p-4 sm:p-5 ${compact ? "hidden lg:block" : ""}`}>
         <div className="flex items-center gap-2">
-          <HardDrive size={17} className="text-emerald-300" />
-          <h2 className="text-sm font-semibold">Google Drive</h2>
+          <Clapperboard size={17} className="text-emerald-300" />
+          <h2 className="text-sm font-semibold">Bilibili</h2>
         </div>
         <p className="mt-2 text-xs leading-5 text-muted">
-          El video se abre con el reproductor de Drive. Cada participante controla su propia
-          reproducción; pausa y posición no se sincronizan automáticamente.
+          El video usa el reproductor oficial de Bilibili. La reproducción y la pausa pueden no
+          sincronizarse automáticamente entre participantes.
         </p>
-        <p className="mt-2 text-[11px] leading-4 text-amber-200/90">
-          El archivo debe tener el acceso configurado como “Cualquier persona con el enlace”.
-        </p>
-        {fileId && (
-          <p className="mt-2 text-[11px] leading-4 text-[#a2afc2]">
-            Si Drive pide iniciar sesión, ábrelo desde aquí: el acceso no se puede completar dentro
-            del reproductor incrustado.
-          </p>
-        )}
         {canManage && (
           <form onSubmit={submit} className="mt-3 flex flex-col gap-2 sm:flex-row">
             <input
               type="url"
               value={link}
               onChange={(event) => setLink(event.target.value)}
-              placeholder="Pega un enlace compartido de Drive"
-              aria-label="Enlace del video de Google Drive"
+              placeholder="https://www.bilibili.com/video/BV..."
+              aria-label="Enlace del video de Bilibili"
               className="h-10 min-w-0 flex-1 rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base text-white outline-none placeholder:text-[#65748a] focus:border-emerald-400/70 sm:text-xs"
             />
             <button
@@ -83,24 +77,25 @@ export function GoogleDrivePanel({
       {compact ? (
         <div className="flex items-center justify-between gap-2 p-3 lg:hidden">
           <span className="truncate text-xs font-medium text-[#dce4ef]">
-            {fileId ? "Video de Google Drive" : "No hay video seleccionado"}
+            {parsedVideo ? "Video de Bilibili" : "No hay video seleccionado"}
           </span>
-          {fileId && (
+          {parsedVideo && (
             <a
-              href={buildGoogleDriveFileUrl(fileId)}
-              target="_self"
+              href={buildBilibiliVideoUrl(parsedVideo)}
+              target="_blank"
+              rel="noreferrer"
               className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-400/30 px-3 text-xs font-semibold text-emerald-200"
             >
-              Iniciar sesión / abrir Drive <ExternalLink size={13} />
+              Abrir en Bilibili <ExternalLink size={13} />
             </a>
           )}
         </div>
-      ) : fileId ? (
+      ) : parsedVideo ? (
         <div className="relative aspect-video bg-black">
           <iframe
-            key={fileId}
-            src={buildGoogleDrivePreviewUrl(fileId)}
-            title="Reproductor de Google Drive"
+            key={videoId}
+            src={buildBilibiliEmbedUrl(parsedVideo)}
+            title="Reproductor de Bilibili"
             allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
@@ -109,18 +104,19 @@ export function GoogleDrivePanel({
         </div>
       ) : (
         <div className="grid aspect-video place-items-center bg-[#080d14] px-4 text-center text-xs text-muted">
-          Esperando que el Admin comparta un video de Drive.
+          Esperando que el Admin comparta un video de Bilibili.
         </div>
       )}
-      {fileId && !compact && (
+      {parsedVideo && !compact && (
         <div className="flex flex-wrap items-center justify-between gap-2 p-3 sm:px-4">
-          <span className="min-w-0 truncate text-[10px] text-muted">Video compartido de Drive</span>
+          <span className="min-w-0 truncate text-[10px] text-muted">Video de Bilibili</span>
           <a
-            href={buildGoogleDriveFileUrl(fileId)}
-            target="_self"
+            href={buildBilibiliVideoUrl(parsedVideo)}
+            target="_blank"
+            rel="noreferrer"
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-400/30 px-3 text-xs font-medium text-emerald-200 transition hover:bg-emerald-400/10"
           >
-            Iniciar sesión / abrir en Google Drive <ExternalLink size={13} />
+            Abrir en Bilibili <ExternalLink size={13} />
           </a>
         </div>
       )}

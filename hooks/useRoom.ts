@@ -10,7 +10,7 @@ import type {
 } from "@ably/pubsub-device";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
-import { extractGoogleDriveFileId } from "@/lib/google-drive";
+import { parseBilibiliVideoId } from "@/lib/bilibili";
 import {
   isValidImageDataUrl,
   MAX_AVATAR_DATA_URL_LENGTH,
@@ -251,7 +251,7 @@ function isValidSnapshot(
     candidate.platform !== undefined &&
     candidate.platform !== "youtube" &&
     candidate.platform !== "crunchyroll" &&
-    candidate.platform !== "google-drive"
+    candidate.platform !== "bilibili"
   ) {
     return false;
   }
@@ -264,21 +264,17 @@ function isValidSnapshot(
     return false;
   }
   if (
-    candidate.driveFileId !== undefined &&
-    candidate.driveFileId !== null &&
-    (typeof candidate.driveFileId !== "string" ||
-      !extractGoogleDriveFileId(
-        `https://drive.google.com/file/d/${candidate.driveFileId}/view`,
-      ))
+    candidate.bilibiliVideoId !== undefined &&
+    candidate.bilibiliVideoId !== null &&
+    (typeof candidate.bilibiliVideoId !== "string" ||
+      !parseBilibiliVideoId(candidate.bilibiliVideoId))
   ) {
     return false;
   }
   if (
-    candidate.platform === "google-drive" &&
-    (typeof candidate.driveFileId !== "string" ||
-      !extractGoogleDriveFileId(
-        `https://drive.google.com/file/d/${candidate.driveFileId}/view`,
-      ))
+    candidate.platform === "bilibili" &&
+    (typeof candidate.bilibiliVideoId !== "string" ||
+      !parseBilibiliVideoId(candidate.bilibiliVideoId))
   ) {
     return false;
   }
@@ -637,14 +633,14 @@ export function useRoom(
         platform:
           snapshot.platform === "crunchyroll"
             ? "crunchyroll"
-            : snapshot.platform === "google-drive"
-              ? "google-drive"
+            : snapshot.platform === "bilibili"
+              ? "bilibili"
               : "youtube",
         subAdminIds: subAdmins,
         crunchyrollUrl: snapshot.crunchyrollUrl
           ? normalizeCrunchyrollUrl(snapshot.crunchyrollUrl)
           : null,
-        driveFileId: snapshot.driveFileId ?? null,
+        bilibiliVideoId: snapshot.bilibiliVideoId ?? null,
         name: snapshot.name.slice(0, 48),
         messages: sanitizeMessages(snapshot.messages),
         users,
@@ -952,6 +948,7 @@ export function useRoom(
           ...current,
           platform: "crunchyroll",
           crunchyrollUrl: normalizedUrl,
+          bilibiliVideoId: null,
           currentTime: 0,
           isPlaying: false,
         });
@@ -961,17 +958,15 @@ export function useRoom(
           current.users.find((user) => user.id === message.clientId)?.name ||
           "Alguien";
         appendSystemMessage(`${actorName} cambió el episodio de Crunchyroll`);
-      } else if (message.name === "drive:set-file") {
-        if (!canManageRoom(message.clientId, current) || typeof data.fileId !== "string") return;
-        const fileId = extractGoogleDriveFileId(
-          `https://drive.google.com/file/d/${data.fileId}/view`,
-        );
-        if (!fileId) return;
+      } else if (message.name === "bilibili:set-video") {
+        if (!canManageRoom(message.clientId, current) || typeof data.videoId !== "string") return;
+        const parsedVideo = parseBilibiliVideoId(data.videoId);
+        if (!parsedVideo) return;
         updateRoom({
           ...current,
-          platform: "google-drive",
+          platform: "bilibili",
           videoId: null,
-          driveFileId: fileId,
+          bilibiliVideoId: `${parsedVideo.kind}:${parsedVideo.value}`,
           crunchyrollUrl: null,
           currentTime: 0,
           isPlaying: false,
@@ -981,7 +976,7 @@ export function useRoom(
           presenceUsersRef.current.get(message.clientId ?? "")?.name ||
           current.users.find((user) => user.id === message.clientId)?.name ||
           "Alguien";
-        appendSystemMessage(`${actorName} cambió el video de Google Drive`);
+        appendSystemMessage(`${actorName} cambió el video de Bilibili`);
       } else if (message.name === "playback:action") {
         if (!["play", "pause", "seek"].includes(String(data.type))) return;
         if (
@@ -1558,21 +1553,21 @@ export function useRoom(
     [publish],
   );
 
-  const setGoogleDriveFile = useCallback(
-    (fileId: string) => {
+  const setBilibiliVideo = useCallback(
+    (videoId: string) => {
       const current = roomRef.current;
       if (!current || !canManageRoom(userIdRef.current, current)) {
-        setNotice("Solo el Admin o un Sub-admin puede cambiar el video de Google Drive.");
+        setNotice("Solo el Admin o un Sub-admin puede cambiar el video de Bilibili.");
         return;
       }
-      const normalizedFileId = extractGoogleDriveFileId(
-        `https://drive.google.com/file/d/${fileId}/view`,
-      );
-      if (!normalizedFileId) {
-        setNotice("Pega un enlace válido de un archivo de video de Google Drive.");
+      const parsedVideo = parseBilibiliVideoId(videoId);
+      if (!parsedVideo) {
+        setNotice("Pega un enlace válido de un video de Bilibili.");
         return;
       }
-      void publish("drive:set-file", { fileId: normalizedFileId });
+      void publish("bilibili:set-video", {
+        videoId: `${parsedVideo.kind}:${parsedVideo.value}`,
+      });
     },
     [publish],
   );
@@ -1762,7 +1757,7 @@ export function useRoom(
     selectVideo,
     removeVideo,
     setCrunchyrollUrl,
-    setGoogleDriveFile,
+    setBilibiliVideo,
     setSubAdmin,
     transferHost,
     playNextVideo,

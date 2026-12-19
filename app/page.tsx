@@ -4,7 +4,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   Camera,
-  HardDrive,
+  Clapperboard,
   Link2,
   Puzzle,
   Radio,
@@ -17,7 +17,7 @@ import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation";
 import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
 import { PwaInstallButton } from "@/components/PwaInstallButton";
-import { extractGoogleDriveFileId } from "@/lib/google-drive";
+import { extractBilibiliVideoId, serializeBilibiliVideoId } from "@/lib/bilibili";
 import {
   compressAvatarFile,
   isValidImageDataUrl,
@@ -88,7 +88,7 @@ export default function HomePage() {
 
     let videoId: string | null = null;
     let crunchyrollUrl: string | null = null;
-    let driveFileId: string | null = null;
+    let bilibiliVideoId: string | null = null;
 
     if (platform === "youtube") {
       videoId = extractYouTubeId(videoLink);
@@ -105,11 +105,12 @@ export default function HomePage() {
         return;
       }
     } else {
-      driveFileId = extractGoogleDriveFileId(videoLink);
-      if (!driveFileId) {
-        setError("Pega un enlace válido de un archivo de video de Google Drive.");
+      const parsedVideo = extractBilibiliVideoId(videoLink);
+      if (!parsedVideo) {
+        setError("Pega un enlace válido de un video de Bilibili (bilibili.com/video/BV...).");
         return;
       }
+      bilibiliVideoId = serializeBilibiliVideoId(parsedVideo);
     }
 
     setBusy(true);
@@ -137,7 +138,7 @@ export default function HomePage() {
         playlist: [],
         videoId,
         crunchyrollUrl,
-        driveFileId,
+        bilibiliVideoId,
         currentTime: 0,
         isPlaying: false,
       };
@@ -162,7 +163,7 @@ export default function HomePage() {
   }
 
   const isCrunchyroll = platform === "crunchyroll";
-  const isGoogleDrive = platform === "google-drive";
+  const isBilibili = platform === "bilibili";
 
   return (
     <main className="safe-area-x relative min-h-[100dvh] w-full overflow-x-clip bg-ink pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-white">
@@ -198,7 +199,7 @@ export default function HomePage() {
             <span className="text-blue-bright">Anywhere.</span>
           </h1>
           <p className="mt-4 max-w-lg text-sm leading-6 text-muted sm:mt-6 sm:text-lg sm:leading-7">
-            Disfruta YouTube, Crunchyroll y videos compartidos de Google Drive con tus amigos. Crea una sala, comparte el código y véanlos juntos.
+            Disfruta YouTube, Crunchyroll y Bilibili con tus amigos. Crea una sala, comparte el código y véanlos juntos.
           </p>
           <PwaInstallButton />
           <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2.5 text-xs text-[#a2afc2] sm:mt-9">
@@ -209,7 +210,7 @@ export default function HomePage() {
               <Tv size={15} className="shrink-0 text-[#F47521]" /> Crunchyroll
             </span>
             <span className="flex items-center gap-2">
-              <HardDrive size={15} className="shrink-0 text-emerald-300" /> Google Drive
+              <Clapperboard size={15} className="shrink-0 text-emerald-300" /> Bilibili
             </span>
             <span className="flex items-center gap-2">
               <Users size={15} className="shrink-0 text-blue-bright" /> Salas compartidas
@@ -270,21 +271,20 @@ export default function HomePage() {
             <button
               type="button"
               role="tab"
-              aria-selected={isGoogleDrive}
+              aria-selected={isBilibili}
               onClick={() => {
-                setPlatform("google-drive");
+                setPlatform("bilibili");
                 setVideoLink("");
                 setError("");
               }}
               className={`flex h-10 items-center justify-center gap-1 rounded-lg text-[11px] font-semibold transition sm:gap-2 sm:text-xs ${
-                isGoogleDrive
+                isBilibili
                   ? "bg-emerald-400/15 text-white ring-1 ring-emerald-300/60"
                   : "text-muted hover:text-white"
               }`}
             >
-              <HardDrive size={14} className={isGoogleDrive ? "text-emerald-300" : "text-muted"} />
-              <span className="hidden min-[380px]:inline">Google Drive</span>
-              <span className="min-[380px]:hidden">Drive</span>
+              <Clapperboard size={14} className={isBilibili ? "text-emerald-300" : "text-muted"} />
+              <span>Bilibili</span>
             </button>
           </div>
 
@@ -338,8 +338,8 @@ export default function HomePage() {
             <label className="mt-4 block text-xs font-medium text-[#cbd6e5]" htmlFor="start-video">
               {isCrunchyroll
                 ? "Episodio de Crunchyroll"
-                : isGoogleDrive
-                  ? "Video de Google Drive"
+                : isBilibili
+                  ? "Video de Bilibili"
                   : "Video para empezar"}
             </label>
             <input
@@ -350,8 +350,8 @@ export default function HomePage() {
               placeholder={
                 isCrunchyroll
                   ? "https://www.crunchyroll.com/es/watch/..."
-                  : isGoogleDrive
-                    ? "https://drive.google.com/file/d/..."
+                  : isBilibili
+                    ? "https://www.bilibili.com/video/BV..."
                     : "Pega un enlace de YouTube"
               }
               className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
@@ -365,10 +365,10 @@ export default function HomePage() {
                 para sincronizar play, pausa y chat sobre Crunchyroll.
               </p>
             )}
-            {isGoogleDrive && (
+            {isBilibili && (
               <p className="mt-2 text-[11px] leading-4 text-[#a2afc2]">
-                El archivo debe compartirse como <strong>Cualquier persona con el enlace</strong>.
-                Cada persona usa los controles de Drive; la reproducción no se sincroniza automáticamente.
+                Bilibili se reproduce en su reproductor integrado. La pausa y la posición pueden no
+                sincronizarse automáticamente.
               </p>
             )}
             <button
@@ -377,7 +377,7 @@ export default function HomePage() {
               className={`mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-lg text-sm font-semibold text-white transition disabled:cursor-wait disabled:opacity-60 ${
                 isCrunchyroll
                   ? "bg-[#F47521] hover:bg-[#ff8a3d]"
-                  : isGoogleDrive
+                  : isBilibili
                     ? "bg-emerald-600 hover:bg-emerald-500"
                     : "bg-blue hover:bg-blue-bright"
               }`}
@@ -386,9 +386,9 @@ export default function HomePage() {
                 ? "Conectando…"
                 : isCrunchyroll
                   ? "Crear sala de Crunchyroll"
-                  : isGoogleDrive
-                    ? "Crear sala de Google Drive"
-                  : "Crear sala"}{" "}
+                  : isBilibili
+                    ? "Crear sala de Bilibili"
+                    : "Crear sala"}{" "}
               {!busy && <ArrowRight size={16} />}
             </button>
           </form>

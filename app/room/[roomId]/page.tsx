@@ -7,8 +7,8 @@ import { useParams, useRouter } from "next/navigation";
 import { ChatPanel } from "@/components/Chat/ChatPanel";
 import { CompetitionPanel } from "@/components/Competition/CompetitionPanel";
 import { Playlist } from "@/components/Playlist/Playlist";
+import { BilibiliPanel } from "@/components/Player/BilibiliPanel";
 import { CrunchyrollPanel } from "@/components/Player/CrunchyrollPanel";
-import { GoogleDrivePanel } from "@/components/Player/GoogleDrivePanel";
 import { YouTubePlayer } from "@/components/Player/YouTubePlayer";
 import { RoomHeader } from "@/components/RoomHeader";
 import { UserList } from "@/components/UserList/UserList";
@@ -76,7 +76,7 @@ export default function RoomPage() {
     selectVideo,
     removeVideo,
     setCrunchyrollUrl,
-    setGoogleDriveFile,
+    setBilibiliVideo,
     setSubAdmin,
     transferHost,
     playNextVideo,
@@ -220,7 +220,7 @@ export default function RoomPage() {
   const isSubAdmin = !isAdmin && (room.subAdminIds ?? []).includes(userId);
   const canManage = isAdmin || isSubAdmin;
   const isCrunchyroll = room.platform === "crunchyroll";
-  const isGoogleDrive = room.platform === "google-drive";
+  const isBilibili = room.platform === "bilibili";
   const bannerMessage = fatalError || notice;
   const keyboardSplitStyle =
     keyboardOpen && viewportHeight > 0
@@ -285,8 +285,8 @@ export default function RoomPage() {
                 <h2 className="text-xs font-medium text-[#cbd6e5]">
                   {isCrunchyroll
                     ? "Sincronización Crunchyroll"
-                    : isGoogleDrive
-                      ? "Google Drive"
+                    : isBilibili
+                      ? "Bilibili"
                       : "Ahora en reproducción"}
                 </h2>
                 {room.platform === "youtube" && (
@@ -310,12 +310,12 @@ export default function RoomPage() {
                 onRequestSync={!isAdmin ? requestSync : undefined}
                 liveTimeRef={liveTimeRef}
               />
-            ) : isGoogleDrive ? (
-              <GoogleDrivePanel
-                fileId={room.driveFileId ?? null}
+            ) : isBilibili ? (
+              <BilibiliPanel
+                videoId={room.bilibiliVideoId ?? null}
                 canManage={canManage}
                 compact={keyboardOpen}
-                onChangeFile={setGoogleDriveFile}
+                onChangeVideo={setBilibiliVideo}
               />
             ) : (
               <YouTubePlayer

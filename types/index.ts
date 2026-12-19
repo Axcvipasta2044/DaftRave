@@ -5,7 +5,7 @@ export type ConnectionStatus =
   | "disconnected"
   | "failed";
 
-export type RoomPlatform = "youtube" | "crunchyroll" | "google-drive";
+export type RoomPlatform = "youtube" | "crunchyroll" | "bilibili";
 
 export interface RoomUser {
   id: string;
@@ -46,7 +46,7 @@ export interface RoomSnapshot {
   playlist: string[];
   videoId: string | null;
   crunchyrollUrl?: string | null;
-  driveFileId?: string | null;
+  bilibiliVideoId?: string | null;
   currentTime: number;
   isPlaying: boolean;
   competition?: RoomCompetition | null;
