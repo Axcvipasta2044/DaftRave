@@ -239,7 +239,11 @@ export default function RoomPage() {
     room.platform === "youtube" &&
     room.competition?.status === "active" &&
     room.videoId
-      ? room.competition.entries.find((entry) => entry.videoId === room.videoId)
+      ? room.competition.entries.find(
+          (entry) =>
+            entry.videoId === room.videoId &&
+            entry.votes[userId] === undefined,
+        )
       : undefined;
   const bannerMessage = fatalError || notice;
   const keyboardSplitStyle =
