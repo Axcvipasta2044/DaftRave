@@ -140,3 +140,17 @@ button { cursor: pointer; }
 
 @keyframes pulse-dot { 50% { opacity: .35; } }
 .pulse-dot { animation: pulse-dot 1.5s ease-in-out infinite; }
+
+@keyframes emoji-bounce {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1); }
+  30% { transform: translateY(-3px) rotate(-8deg) scale(1.12); }
+  60% { transform: translateY(0) rotate(7deg) scale(1.06); }
+}
+.animated-emoji {
+  display: inline-block;
+  animation: emoji-bounce 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animated-emoji { animation: none; }
+}

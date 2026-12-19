@@ -84,14 +84,17 @@ function verifyMediaLoads(url: string, timeoutMs = 8000): Promise<boolean> {
 }
 
 function renderMentionText(text: string, users: RoomUser[]) {
-  if (!text || users.length === 0) return text;
+  if (!text) return text;
   const names = [...new Set(users.map((user) => user.name).filter(Boolean))]
     .sort((a, b) => b.length - a.length);
-  if (names.length === 0) return text;
 
   const escapedNames = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const mentionPattern = new RegExp(`@(?:${escapedNames.join("|")})(?=$|[^\\p{L}\\p{N}_])`, "giu");
-  const matches = [...text.matchAll(mentionPattern)];
+  const emojiPattern = String.raw`(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?[\u{1F3FB}-\u{1F3FF}]?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F)?[\u{1F3FB}-\u{1F3FF}]?)*|\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3)`;
+  const mentionPattern = escapedNames.length
+    ? `@(?:${escapedNames.join("|")})(?=$|[^\\p{L}\\p{N}_])|`
+    : "";
+  const matchPattern = new RegExp(`${mentionPattern}${emojiPattern}`, "giu");
+  const matches = [...text.matchAll(matchPattern)];
   if (matches.length === 0) return text;
 
   const nodes: React.ReactNode[] = [];
@@ -99,11 +102,15 @@ function renderMentionText(text: string, users: RoomUser[]) {
   for (const match of matches) {
     const index = match.index ?? 0;
     if (index > cursor) nodes.push(text.slice(cursor, index));
-    nodes.push(
+    nodes.push(match[0].startsWith("@") ? (
       <span key={`${index}-${match[0]}`} className="font-semibold text-blue-bright">
         {match[0]}
-      </span>,
-    );
+      </span>
+    ) : (
+      <span key={`${index}-${match[0]}`} className="animated-emoji" aria-label={match[0]}>
+        {match[0]}
+      </span>
+    ));
     cursor = index + match[0].length;
   }
   if (cursor < text.length) nodes.push(text.slice(cursor));
@@ -951,7 +958,7 @@ export function ChatPanel({
                     {group.label}
                   </p>
                   <div className="grid grid-cols-8 gap-0.5">
-                    {group.emojis.map((emoji) => (
+                    {group.emojis.map((emoji, index) => (
                       <button
                         key={emoji}
                         type="button"
@@ -960,7 +967,12 @@ export function ChatPanel({
                         aria-label={`Insertar ${emoji}`}
                         className="grid h-8 place-items-center rounded-md text-lg transition hover:bg-white/10 active:scale-95"
                       >
-                        {emoji}
+                        <span
+                          className="animated-emoji"
+                          style={{ animationDelay: `${(index % 8) * 0.1}s` }}
+                        >
+                          {emoji}
+                        </span>
                       </button>
                     ))}
                   </div>
