@@ -2,6 +2,7 @@
 
 import {
   Maximize,
+  Minimize,
   Pause,
   Play,
   RefreshCw,
@@ -41,6 +42,7 @@ export function YouTubePlayer({
   liveTimeRef,
 }: YouTubePlayerProps) {
   const mountRef = useRef<HTMLDivElement>(null);
+  const videoViewportRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YouTubePlayerApi | null>(null);
   const videoIdRef = useRef(videoId);
   const loadedVideoIdRef = useRef<string | null>(null);
@@ -60,6 +62,8 @@ export function YouTubePlayer({
   const [scrubTime, setScrubTime] = useState<number | null>(null);
   const [playerError, setPlayerError] = useState<number | null>(null);
   const [apiError, setApiError] = useState(false);
+  const [fullscreenActive, setFullscreenActive] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState("");
 
   videoIdRef.current = videoId;
   syncRef.current = sync;
@@ -118,6 +122,12 @@ export function YouTubePlayer({
           events: {
             onReady: (event) => {
               if (disposed) return;
+              const iframe = event.target.getIframe();
+              iframe.allowFullscreen = true;
+              iframe.setAttribute(
+                "allow",
+                "autoplay; encrypted-media; picture-in-picture; fullscreen",
+              );
               setReady(true);
               setMuted(event.target.isMuted());
               if (liveTimeRef) {
@@ -269,10 +279,35 @@ export function YouTubePlayer({
   }
 
   function requestFullscreen() {
-    const iframe = mountRef.current?.querySelector("iframe");
-    if (!iframe?.requestFullscreen) return;
-    void iframe.requestFullscreen().catch(() => undefined);
+    const target = videoViewportRef.current;
+    if (!target) return;
+
+    setFullscreenError("");
+    const webkitTarget = target as HTMLDivElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+
+    const request = target.requestFullscreen
+      ? target.requestFullscreen.bind(target)
+      : webkitTarget.webkitRequestFullscreen?.bind(webkitTarget);
+    if (!request) {
+      setFullscreenError("Tu navegador no permite pantalla completa. Usa el botón del reproductor de YouTube.");
+      return;
+    }
+
+    void Promise.resolve(request()).catch((error: unknown) => {
+      console.error("Could not enter fullscreen:", error);
+      setFullscreenError("No se pudo activar pantalla completa. Prueba el botón de YouTube.");
+    });
   }
+
+  useEffect(() => {
+    function syncFullscreenState() {
+      setFullscreenActive(document.fullscreenElement === videoViewportRef.current);
+    }
+    document.addEventListener("fullscreenchange", syncFullscreenState);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreenState);
+  }, []);
 
   function formatTime(seconds: number) {
     if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -291,6 +326,8 @@ export function YouTubePlayer({
   return (
     <div className="panel overflow-hidden">
       <div
+        ref={videoViewportRef}
+        data-youtube-viewport
         className={`relative bg-[#030508] ${
           compact ? "h-[min(34vh,176px)] w-full lg:h-auto lg:aspect-video" : "aspect-video"
         }`}
@@ -452,14 +489,27 @@ export function YouTubePlayer({
           </button>
           <button
             type="button"
-            onClick={requestFullscreen}
+            onClick={() => {
+              if (fullscreenActive) {
+                void document.exitFullscreen().catch((error: unknown) => {
+                  console.error("Could not exit fullscreen:", error);
+                });
+              } else {
+                requestFullscreen();
+              }
+            }}
             disabled={!videoId || !ready}
-            aria-label="Pantalla completa"
+            aria-label={fullscreenActive ? "Salir de pantalla completa" : "Pantalla completa"}
             className="text-muted transition hover:text-white disabled:opacity-30"
           >
-            <Maximize size={16} />
+            {fullscreenActive ? <Minimize size={16} /> : <Maximize size={16} />}
           </button>
         </div>
+        {fullscreenError && (
+          <p role="status" className="border-t border-[#1c2838] px-3 py-1.5 text-[10px] text-amber-200 sm:px-4">
+            {fullscreenError}
+          </p>
+        )}
       </div>
     </div>
   );

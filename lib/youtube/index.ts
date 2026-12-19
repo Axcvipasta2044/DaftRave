@@ -102,6 +102,7 @@ declare global {
 }
 
 export interface YouTubePlayer {
+  getIframe(): HTMLIFrameElement;
   playVideo(): void;
   pauseVideo(): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
