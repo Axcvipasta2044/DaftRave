@@ -50,6 +50,7 @@ export interface RoomSnapshot {
   currentTime: number;
   isPlaying: boolean;
   competition?: RoomCompetition | null;
+  tiktokGame?: RoomTikTokGame | null;
 }
 
 export interface PlaybackSync {
@@ -76,6 +77,23 @@ export interface RoomCompetition {
   endedAt?: number;
   winnerVideoId?: string | null;
   entries: CompetitionEntry[];
+}
+
+export interface TikTokGameEntry {
+  id: string;
+  videoId: string;
+  submittedById: string;
+  submittedByName: string;
+  phase: "queued" | "playing" | "voting" | "revealed";
+  guesses: Record<string, string>;
+}
+
+export interface RoomTikTokGame {
+  id: string;
+  mode: "blind" | "quiz";
+  status: "active" | "finished";
+  entries: TikTokGameEntry[];
+  currentEntryId: string | null;
 }
 
 export interface RoomSession {

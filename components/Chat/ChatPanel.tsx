@@ -17,6 +17,7 @@ import type { TypingUser } from "@/hooks/useRoom";
 import { compressChatImageFile } from "@/lib/media/compressImage";
 import { isValidGifUrl, type GifResultItem } from "@/lib/media/gifs";
 import type { ChatMessage, ChatReply, ConnectionStatus, RoomUser } from "@/types";
+import type { TikTokGameEntry, RoomTikTokGame } from "@/types";
 
 const EMOJI_GROUPS: Array<{ label: string; emojis: string[] }> = [
   {
@@ -232,6 +233,11 @@ interface ChatPanelProps {
   compact?: boolean;
   onInputFocusChange?: (focused: boolean) => void;
   onTypingChange?: (isTyping: boolean) => void;
+  tiktokPoll?: {
+    game: RoomTikTokGame;
+    entry: TikTokGameEntry;
+    onVote: (entryId: string, guessedId: string) => void;
+  };
   onSend: (
     text: string,
     replyTo?: ChatReply,
@@ -249,6 +255,7 @@ export function ChatPanel({
   compact = false,
   onInputFocusChange,
   onTypingChange,
+  tiktokPoll,
   onSend,
 }: ChatPanelProps) {
   const [text, setText] = useState("");
@@ -866,6 +873,65 @@ export function ChatPanel({
               );
             })
           )}
+          {tiktokPoll &&
+            (tiktokPoll.entry.phase === "voting" ||
+              tiktokPoll.entry.phase === "revealed" ||
+              tiktokPoll.game.status === "finished") && (
+              <div className="mx-1 my-2 rounded-xl border border-blue/30 bg-[#0d1726] p-3">
+                <p className="text-xs font-semibold text-blue-bright">
+                  Encuesta · ¿Quién compartió este TikTok?
+                </p>
+                <p className="mt-1 text-[10px] text-muted">
+                  {tiktokPoll.entry.phase === "voting"
+                    ? "Elige a un jugador. El Admin cerrará la votación."
+                    : tiktokPoll.game.status === "finished" ||
+                        (tiktokPoll.game.mode === "quiz" &&
+                          tiktokPoll.entry.phase === "revealed")
+                      ? `Autor: ${tiktokPoll.entry.submittedByName}`
+                      : "Votos guardados; el autor se revela al terminar el juego."}
+                </p>
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                  {users
+                    .filter((user) => user.id !== tiktokPoll.entry.submittedById)
+                    .map((user) => {
+                      const count = Object.values(tiktokPoll.entry.guesses).filter(
+                        (guess) => guess === user.id,
+                      ).length;
+                      const currentGuess = tiktokPoll.entry.guesses[currentUserId];
+                      const canVote =
+                        tiktokPoll.entry.phase === "voting" &&
+                        currentUserId !== tiktokPoll.entry.submittedById;
+                      const revealed =
+                        tiktokPoll.game.status === "finished" ||
+                        (tiktokPoll.game.mode === "quiz" &&
+                          tiktokPoll.entry.phase === "revealed");
+                      return (
+                        <button
+                          key={user.id}
+                          type="button"
+                          disabled={!canVote}
+                          onClick={() =>
+                            tiktokPoll.onVote(tiktokPoll.entry.id, user.id)
+                          }
+                          className={`flex min-h-9 items-center justify-between gap-2 rounded-lg border px-2 text-left text-[11px] transition ${
+                            currentGuess === user.id
+                              ? "border-blue/60 bg-blue/15 text-blue-bright"
+                              : "border-white/10 bg-black/10 text-[#dce4ef]"
+                          } ${canVote ? "hover:border-blue/40 hover:bg-blue/10" : "disabled:cursor-default"}`}
+                        >
+                          <span className="truncate">{user.name}</span>
+                          {(revealed || currentGuess) && (
+                            <span className="shrink-0 text-[10px] text-muted">{count}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+                {currentUserId === tiktokPoll.entry.submittedById && (
+                  <p className="mt-2 text-[10px] text-muted">No puedes votar por tu propio video.</p>
+                )}
+              </div>
+            )}
         </div>
 
         {showScrollBottom && (

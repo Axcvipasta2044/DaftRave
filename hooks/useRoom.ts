@@ -33,8 +33,11 @@ import type {
   PlaybackSync,
   RoomCompetition,
   RoomSnapshot,
+  RoomTikTokGame,
   RoomUser,
+  TikTokGameEntry,
 } from "@/types";
+import { getTikTokVideoId } from "@/lib/tiktok";
 
 const HOST_DISCONNECTED_NOTICE = "El anfitrión se desconectó de la sala.";
 const MAX_SNAPSHOT_WIRE_BYTES = 48000;
@@ -151,6 +154,56 @@ function isValidCompetition(value: unknown): value is RoomCompetition {
     return false;
   }
   return true;
+}
+
+function isValidTikTokGame(value: unknown): value is RoomTikTokGame {
+  if (!value || typeof value !== "object") return false;
+  const game = value as Record<string, unknown>;
+  if (
+    typeof game.id !== "string" ||
+    !game.id ||
+    game.id.length > 64 ||
+    (game.mode !== "blind" && game.mode !== "quiz") ||
+    (game.status !== "active" && game.status !== "finished") ||
+    !Array.isArray(game.entries) ||
+    game.entries.length > 50 ||
+    (game.currentEntryId !== null && typeof game.currentEntryId !== "string")
+  ) {
+    return false;
+  }
+  const seenIds = new Set<string>();
+  for (const rawEntry of game.entries) {
+    if (!rawEntry || typeof rawEntry !== "object") return false;
+    const entry = rawEntry as Record<string, unknown>;
+    if (
+      typeof entry.id !== "string" ||
+      !entry.id ||
+      seenIds.has(entry.id) ||
+      typeof entry.videoId !== "string" ||
+      !getTikTokVideoId(entry.videoId) ||
+      typeof entry.submittedById !== "string" ||
+      !isValidClientId(entry.submittedById) ||
+      typeof entry.submittedByName !== "string" ||
+      entry.submittedByName.length > 24 ||
+      !["queued", "playing", "voting", "revealed"].includes(String(entry.phase)) ||
+      !entry.guesses ||
+      typeof entry.guesses !== "object" ||
+      Array.isArray(entry.guesses)
+    ) {
+      return false;
+    }
+    seenIds.add(entry.id);
+    for (const [voterId, guessedId] of Object.entries(entry.guesses)) {
+      if (
+        !isValidClientId(voterId) ||
+        typeof guessedId !== "string" ||
+        !isValidClientId(guessedId)
+      ) {
+        return false;
+      }
+    }
+  }
+  return game.currentEntryId === null || seenIds.has(game.currentEntryId);
 }
 
 function getCompetitionWinner(entries: CompetitionEntry[]): string | null {
@@ -292,6 +345,13 @@ function isValidSnapshot(
     candidate.competition !== undefined &&
     candidate.competition !== null &&
     !isValidCompetition(candidate.competition)
+  ) {
+    return false;
+  }
+  if (
+    candidate.tiktokGame !== undefined &&
+    candidate.tiktokGame !== null &&
+    !isValidTikTokGame(candidate.tiktokGame)
   ) {
     return false;
   }
@@ -817,6 +877,200 @@ export function useRoom(
             ? `Terminó la competencia: ganó el video de ${winner.submittedByName} (${winner.videoId})`
             : "Terminó la competencia sin calificaciones; no hubo ganador.",
           `competition-end:${competition.id}`,
+        );
+      } else if (message.name === "tiktok-game:start") {
+        if (
+          message.clientId !== current.hostId ||
+          (data.mode !== "blind" && data.mode !== "quiz") ||
+          typeof data.id !== "string" ||
+          !data.id.trim() ||
+          current.tiktokGame?.status === "active"
+        ) {
+          return;
+        }
+        const game: RoomTikTokGame = {
+          id: data.id.slice(0, 64),
+          mode: data.mode,
+          status: "active",
+          entries: [],
+          currentEntryId: null,
+        };
+        updateRoom({ ...current, tiktokGame: game });
+        appendSystemMessage(
+          data.mode === "blind"
+            ? "Inició el juego ciego de TikTok. La autoría se revelará al final."
+            : "Inició el reto TikTok. Adivinen quién compartió cada video.",
+          `tiktok-game-start:${game.id}`,
+        );
+      } else if (message.name === "tiktok-game:submit") {
+        const game = current.tiktokGame;
+        const senderId = message.clientId ?? "";
+        const videoId =
+          typeof data.videoId === "string" ? getTikTokVideoId(data.videoId) : null;
+        if (
+          !game ||
+          game.status !== "active" ||
+          !videoId ||
+          typeof data.id !== "string" ||
+          !data.id.trim() ||
+          data.id.length > 64 ||
+          !isValidClientId(senderId) ||
+          !current.users.some((user) => user.id === senderId) ||
+          game.entries.length >= 50 ||
+          game.entries.some(
+            (entry) => entry.videoId === videoId || entry.id === data.id,
+          ) ||
+          (game.mode === "quiz" &&
+            game.entries.some((entry) => entry.submittedById === senderId))
+        ) {
+          return;
+        }
+        const submitter =
+          presenceUsersRef.current.get(senderId) ??
+          current.users.find((user) => user.id === senderId);
+        const entry: TikTokGameEntry = {
+          id: data.id,
+          videoId,
+          submittedById: senderId,
+          submittedByName: submitter?.name ?? "Jugador",
+          phase: "queued",
+          guesses: {},
+        };
+        updateRoom({
+          ...current,
+          tiktokGame: { ...game, entries: [...game.entries, entry] },
+        });
+        appendSystemMessage(
+          "Se agregó un TikTok misterioso al juego.",
+          `tiktok-submit:${game.id}:${entry.id}`,
+        );
+      } else if (message.name === "tiktok-game:play") {
+        const game = current.tiktokGame;
+        const entry = game?.entries.find((item) => item.id === data.entryId);
+        if (
+          message.clientId !== current.hostId ||
+          !game ||
+          game.status !== "active" ||
+          !entry ||
+          entry.phase === "voting" ||
+          entry.phase === "revealed"
+        ) {
+          return;
+        }
+        const entries = game.entries.map((item) => ({
+          ...item,
+          phase: item.id === entry.id ? "playing" as const : item.phase,
+        }));
+        updateRoom({
+          ...current,
+          tiktokGame: { ...game, entries, currentEntryId: entry.id },
+        });
+      } else if (message.name === "tiktok-game:ended") {
+        const game = current.tiktokGame;
+        const entry = game?.entries.find((item) => item.id === data.entryId);
+        if (!game || game.status !== "active" || !entry || entry.phase !== "playing") return;
+        const hasEligibleVoters = current.users.some((user) => user.id !== entry.submittedById);
+        updateRoom({
+          ...current,
+          tiktokGame: {
+            ...game,
+            entries: game.entries.map((item) =>
+              item.id === entry.id
+                ? {
+                    ...item,
+                    phase:
+                      game.mode === "quiz" && !hasEligibleVoters
+                        ? "revealed"
+                        : "voting",
+                  }
+                : item,
+            ),
+          },
+        });
+        appendSystemMessage(
+          "Terminó el TikTok. Vota en la encuesta del chat: ¿quién lo compartió?",
+          `tiktok-poll:${game.id}:${entry.id}`,
+        );
+      } else if (message.name === "tiktok-game:vote") {
+        const game = current.tiktokGame;
+        const voterId = message.clientId ?? "";
+        const entry = game?.entries.find((item) => item.id === data.entryId);
+        const guessedId = typeof data.guessedId === "string" ? data.guessedId : "";
+        if (
+          !game ||
+          game.status !== "active" ||
+          !entry ||
+          entry.phase !== "voting" ||
+          entry.submittedById === voterId ||
+          !isValidClientId(voterId) ||
+          !current.users.some((user) => user.id === voterId) ||
+          !current.users.some((user) => user.id === guessedId)
+        ) {
+          return;
+        }
+        const guesses = { ...entry.guesses, [voterId]: guessedId };
+        const allEligibleVoted =
+          game.mode === "quiz" &&
+          current.users
+            .filter((user) => user.id !== entry.submittedById)
+            .every((user) => guesses[user.id] !== undefined);
+        updateRoom({
+          ...current,
+          tiktokGame: {
+            ...game,
+            entries: game.entries.map((item) =>
+              item.id === entry.id
+                ? {
+                    ...item,
+                    guesses,
+                    phase: allEligibleVoted ? "revealed" : item.phase,
+                  }
+                : item,
+            ),
+          },
+        });
+      } else if (message.name === "tiktok-game:close-poll") {
+        const game = current.tiktokGame;
+        const entry = game?.entries.find((item) => item.id === data.entryId);
+        if (
+          message.clientId !== current.hostId ||
+          !game ||
+          game.status !== "active" ||
+          !entry ||
+          entry.phase !== "voting"
+        ) {
+          return;
+        }
+        updateRoom({
+          ...current,
+          tiktokGame: {
+            ...game,
+            entries: game.entries.map((item) =>
+              item.id === entry.id ? { ...item, phase: "revealed" } : item,
+            ),
+          },
+        });
+      } else if (message.name === "tiktok-game:end") {
+        const game = current.tiktokGame;
+        if (
+          message.clientId !== current.hostId ||
+          !game ||
+          game.status !== "active" ||
+          data.gameId !== game.id
+        ) {
+          return;
+        }
+        updateRoom({
+          ...current,
+          tiktokGame: {
+            ...game,
+            status: "finished",
+            entries: game.entries.map((entry) => ({ ...entry, phase: "revealed" })),
+          },
+        });
+        appendSystemMessage(
+          "Terminó el juego de TikTok. Ya se revelaron las autorías.",
+          `tiktok-game-end:${game.id}`,
         );
       } else if (message.name === "chat:typing") {
         const senderId = message.clientId ?? "";
@@ -1426,6 +1680,75 @@ export function useRoom(
     [publish, appendSystemMessage],
   );
 
+  const startTikTokGame = useCallback(
+    (mode: RoomTikTokGame["mode"]) => {
+      const current = roomRef.current;
+      if (!current || current.hostId !== userIdRef.current) {
+        setNotice("Solo el Admin puede iniciar el juego de TikTok.");
+        return;
+      }
+      if (current.tiktokGame?.status === "active") {
+        setNotice("Ya hay un juego de TikTok activo.");
+        return;
+      }
+      void publish("tiktok-game:start", { id: crypto.randomUUID(), mode });
+    },
+    [publish],
+  );
+
+  const submitTikTokVideo = useCallback(
+    (value: string) => {
+      const videoId = getTikTokVideoId(value);
+      if (!videoId) {
+        setNotice("Pega un enlace válido de un video de TikTok.");
+        return;
+      }
+      const game = roomRef.current?.tiktokGame;
+      if (!game || game.status !== "active") return;
+      if (game.entries.some((entry) => entry.videoId === videoId)) {
+        setNotice("Ese TikTok ya fue agregado al juego.");
+        return;
+      }
+      void publish("tiktok-game:submit", { id: crypto.randomUUID(), videoId });
+    },
+    [publish],
+  );
+
+  const playTikTokEntry = useCallback(
+    (entryId: string) => {
+      void publish("tiktok-game:play", { entryId });
+    },
+    [publish],
+  );
+
+  const finishTikTokVideo = useCallback(
+    (entryId: string) => {
+      void publish("tiktok-game:ended", { entryId });
+    },
+    [publish],
+  );
+
+  const voteTikTokAuthor = useCallback(
+    (entryId: string, guessedId: string) => {
+      void publish("tiktok-game:vote", { entryId, guessedId });
+    },
+    [publish],
+  );
+
+  const closeTikTokPoll = useCallback(
+    (entryId: string) => {
+      void publish("tiktok-game:close-poll", { entryId });
+    },
+    [publish],
+  );
+
+  const endTikTokGame = useCallback(() => {
+    const game = roomRef.current?.tiktokGame;
+    if (game?.status === "active") {
+      void publish("tiktok-game:end", { gameId: game.id });
+    }
+  }, [publish]);
+
   const startCompetition = useCallback(
     (type: "music" | "video") => {
       const current = roomRef.current;
@@ -1750,6 +2073,13 @@ export function useRoom(
     sync,
     typingUsers,
     sendAction,
+    startTikTokGame,
+    submitTikTokVideo,
+    playTikTokEntry,
+    finishTikTokVideo,
+    voteTikTokAuthor,
+    closeTikTokPoll,
+    endTikTokGame,
     startCompetition,
     voteCompetition,
     endCompetition,

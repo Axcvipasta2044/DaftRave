@@ -6,6 +6,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ChatPanel } from "@/components/Chat/ChatPanel";
 import { CompetitionPanel } from "@/components/Competition/CompetitionPanel";
+import { TikTokGamePanel } from "@/components/TikTok/TikTokGamePanel";
 import { Playlist } from "@/components/Playlist/Playlist";
 import { BilibiliPanel } from "@/components/Player/BilibiliPanel";
 import { CrunchyrollPanel } from "@/components/Player/CrunchyrollPanel";
@@ -72,6 +73,13 @@ export default function RoomPage() {
     startCompetition,
     voteCompetition,
     endCompetition,
+    startTikTokGame,
+    submitTikTokVideo,
+    playTikTokEntry,
+    finishTikTokVideo,
+    voteTikTokAuthor,
+    closeTikTokPoll,
+    endTikTokGame,
     addVideo,
     selectVideo,
     removeVideo,
@@ -221,6 +229,9 @@ export default function RoomPage() {
   const canManage = isAdmin || isSubAdmin;
   const isCrunchyroll = room.platform === "crunchyroll";
   const isBilibili = room.platform === "bilibili";
+  const activeTikTokPoll = room.tiktokGame?.entries.find(
+    (entry) => entry.id === room.tiktokGame?.currentEntryId,
+  );
   const bannerMessage = fatalError || notice;
   const keyboardSplitStyle =
     keyboardOpen && viewportHeight > 0
@@ -346,6 +357,15 @@ export default function RoomPage() {
               compact={keyboardOpen}
               onInputFocusChange={setChatFocused}
               onTypingChange={notifyTyping}
+              tiktokPoll={
+                room.tiktokGame && activeTikTokPoll
+                  ? {
+                      game: room.tiktokGame,
+                      entry: activeTikTokPoll,
+                      onVote: voteTikTokAuthor,
+                    }
+                  : undefined
+              }
               onSend={sendMessage}
             />
           </div>
@@ -374,6 +394,18 @@ export default function RoomPage() {
               />
             </>
           )}
+          <TikTokGamePanel
+            game={room.tiktokGame}
+            users={room.users}
+            currentUserId={userId}
+            isAdmin={isAdmin}
+            onStart={startTikTokGame}
+            onSubmit={submitTikTokVideo}
+            onPlay={playTikTokEntry}
+            onVideoEnded={finishTikTokVideo}
+            onClosePoll={closeTikTokPoll}
+            onEnd={endTikTokGame}
+          />
           <UserList
             users={room.users}
             currentUserId={userId}
