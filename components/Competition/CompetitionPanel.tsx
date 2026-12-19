@@ -39,6 +39,12 @@ function getWinner(entries: CompetitionEntry[]): CompetitionEntry | null {
   return [...entries].sort(compareEntries).find((entry) => averageScore(entry) !== null) ?? null;
 }
 
+function formatPlace(position: number): string {
+  if (position === 1) return "1.er lugar";
+  if (position === 3) return "3.er lugar";
+  return `${position}.º lugar`;
+}
+
 export function CompetitionPanel({
   competition,
   currentUserId,
@@ -260,34 +266,30 @@ function Leaderboard({
         return (
           <li
             key={entry.videoId}
-            className="rounded-xl border border-[#263448] bg-[#0a0f16] p-3"
+            className="rounded-xl border border-[#263448] bg-[#0a0f16] px-3 py-2.5"
           >
-            <div className="flex items-start gap-2.5">
-              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/5 text-xs font-bold text-[#cbd6e5]">
-                {index + 1}
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="shrink-0 text-[11px] font-semibold text-[#a2afc2]">
+                {formatPlace(index + 1)}:
               </span>
-              <img
-                src={`https://i.ytimg.com/vi/${entry.videoId}/default.jpg`}
-                alt=""
-                loading="lazy"
-                className="h-10 w-[72px] shrink-0 rounded-md bg-[#151e2a] object-cover"
-              />
-              <div className="min-w-0 flex-1">
-                <a
-                  href={`https://www.youtube.com/watch?v=${entry.videoId}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block truncate text-xs font-semibold text-[#dce4ef] hover:text-blue-bright"
-                >
-                  Video de {entry.submittedByName}
-                </a>
-                <p className="mt-0.5 text-[10px] text-muted">
-                  {average === null ? "Sin calificaciones" : `${average.toFixed(1)}/10`}
-                  {" · "}
-                  {votes.length} {votes.length === 1 ? "voto" : "votos"}
-                </p>
-              </div>
+              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#dce4ef]">
+                {entry.submittedByName}
+              </span>
+              <span className="shrink-0 text-xs font-bold tabular-nums text-blue-bright">
+                {average === null ? "Sin promedio" : `${average.toFixed(1)}/10`}
+              </span>
             </div>
+            <p className="mt-1 pl-1 text-[10px] text-muted">
+              {votes.length} {votes.length === 1 ? "voto" : "votos"}
+              <a
+                href={`https://www.youtube.com/watch?v=${entry.videoId}`}
+                target="_blank"
+                rel="noreferrer"
+                className="ml-2 text-blue-bright hover:text-white"
+              >
+                Ver video
+              </a>
+            </p>
             {canVote && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <label className="flex min-w-[150px] flex-1 items-center gap-2">
