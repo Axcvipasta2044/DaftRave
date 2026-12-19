@@ -124,7 +124,7 @@ export function TikTokGamePanel({
   if (!game || game.status === "finished") {
     const standings = game ? rankEntries(game.entries, users) : [];
     return (
-      <section className="panel p-4">
+      <section id="tiktok-game" className="panel scroll-mt-4 p-4">
         <div className="flex items-center gap-2">
           <Trophy size={16} className="text-amber-300" />
           <h2 className="text-sm font-semibold">Juegos de TikTok</h2>
@@ -180,7 +180,7 @@ export function TikTokGamePanel({
   }
 
   return (
-    <section className="panel p-4">
+    <section id="tiktok-game" className="panel scroll-mt-4 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <Trophy size={16} className="text-amber-300" />
         <h2 className="text-sm font-semibold">

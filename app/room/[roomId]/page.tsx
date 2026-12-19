@@ -300,11 +300,19 @@ export default function RoomPage() {
                       ? "Bilibili"
                       : "Ahora en reproducción"}
                 </h2>
-                {room.platform === "youtube" && (
-                  <a href="#playlist" className="text-xs text-blue-bright hover:text-white">
-                    Ver videos siguientes ({room.playlist.length})
+                <div className="flex items-center gap-3">
+                  {room.platform === "youtube" && (
+                    <a href="#playlist" className="text-xs text-blue-bright hover:text-white">
+                      Cola ({room.playlist.length})
+                    </a>
+                  )}
+                  <a
+                    href="#tiktok-game"
+                    className="rounded-full border border-blue/40 bg-blue/10 px-3 py-1.5 text-xs font-semibold text-blue-bright transition hover:border-blue/70 hover:bg-blue/20"
+                  >
+                    TikTok · Juegos
                   </a>
-                )}
+                </div>
               </div>
             )}
             {isCrunchyroll ? (
