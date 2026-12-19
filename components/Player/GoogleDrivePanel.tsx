@@ -50,6 +50,12 @@ export function GoogleDrivePanel({
         <p className="mt-2 text-[11px] leading-4 text-amber-200/90">
           El archivo debe tener el acceso configurado como “Cualquier persona con el enlace”.
         </p>
+        {fileId && (
+          <p className="mt-2 text-[11px] leading-4 text-[#a2afc2]">
+            Si Drive pide iniciar sesión, ábrelo desde aquí: el acceso no se puede completar dentro
+            del reproductor incrustado.
+          </p>
+        )}
         {canManage && (
           <form onSubmit={submit} className="mt-3 flex flex-col gap-2 sm:flex-row">
             <input
@@ -82,11 +88,10 @@ export function GoogleDrivePanel({
           {fileId && (
             <a
               href={buildGoogleDriveFileUrl(fileId)}
-              target="_blank"
-              rel="noreferrer"
+              target="_self"
               className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-400/30 px-3 text-xs font-semibold text-emerald-200"
             >
-              Abrir en Drive <ExternalLink size={13} />
+              Iniciar sesión / abrir Drive <ExternalLink size={13} />
             </a>
           )}
         </div>
@@ -112,11 +117,10 @@ export function GoogleDrivePanel({
           <span className="min-w-0 truncate text-[10px] text-muted">Video compartido de Drive</span>
           <a
             href={buildGoogleDriveFileUrl(fileId)}
-            target="_blank"
-            rel="noreferrer"
+            target="_self"
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-400/30 px-3 text-xs font-medium text-emerald-200 transition hover:bg-emerald-400/10"
           >
-            Abrir en Google Drive <ExternalLink size={13} />
+            Iniciar sesión / abrir en Google Drive <ExternalLink size={13} />
           </a>
         </div>
       )}
