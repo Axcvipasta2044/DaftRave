@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertCircle, ArrowRight, Loader2, Radio, RefreshCw } from "lucide-react";
+import { AlertCircle, ArrowRight, Loader2, MonitorOff, MonitorUp, Radio, RefreshCw } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ChatPanel } from "@/components/Chat/ChatPanel";
@@ -10,12 +10,14 @@ import { TikTokGamePanel } from "@/components/TikTok/TikTokGamePanel";
 import { Playlist } from "@/components/Playlist/Playlist";
 import { BilibiliPanel } from "@/components/Player/BilibiliPanel";
 import { CrunchyrollPanel } from "@/components/Player/CrunchyrollPanel";
+import { ScreenSharePanel } from "@/components/Player/ScreenSharePanel";
 import { TikTokPlayer } from "@/components/Player/TikTokPlayer";
 import { YouTubePlayer } from "@/components/Player/YouTubePlayer";
 import { RoomHeader } from "@/components/RoomHeader";
 import { UserList } from "@/components/UserList/UserList";
 import { useMobileKeyboard } from "@/hooks/useMobileKeyboard";
 import { useRoom } from "@/hooks/useRoom";
+import { useScreenShare } from "@/hooks/useScreenShare";
 import { takeCachedRoom } from "@/lib/realtime/client";
 import { isValidRoomId } from "@/lib/room-validation";
 
@@ -97,7 +99,17 @@ export default function RoomPage() {
     requestSync,
     reconnect,
     leaveRoom,
+    publishSignal,
+    setScreenSignalHandler,
   } = useRoom(roomId, hydrated ? displayName : undefined, getLiveTime);
+
+  const screenShare = useScreenShare({
+    userId,
+    userName: displayName || "Invitado",
+    connected: connectionStatus === "connected",
+    publishSignal,
+    setScreenSignalHandler,
+  });
 
   function submitGuestName(event: FormEvent) {
     event.preventDefault();
@@ -116,6 +128,7 @@ export default function RoomPage() {
   }
 
   function leave() {
+    screenShare.stopSharing(true);
     leaveRoom();
     router.push("/");
   }
@@ -315,7 +328,42 @@ export default function RoomPage() {
                         ? "TikTok"
                         : "Ahora en reproducción"}
                 </h2>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 sm:gap-3">
+                  {screenShare.isSupported && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (screenShare.isSharing) screenShare.stopSharing(true);
+                        else void screenShare.startSharing();
+                      }}
+                      disabled={
+                        connectionStatus !== "connected" ||
+                        (Boolean(screenShare.activeSharer) && !screenShare.isSharing)
+                      }
+                      title={
+                        screenShare.activeSharer && !screenShare.isSharing
+                          ? `${screenShare.activeSharer.name} ya está compartiendo pantalla`
+                          : "Compartir pantalla con la sala"
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                        screenShare.isSharing
+                          ? "border-rose-400/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                          : "border-[#263448] bg-[#0b1018] text-[#dce4ef] hover:border-blue/70 hover:text-white"
+                      }`}
+                    >
+                      {screenShare.isSharing ? (
+                        <>
+                          <MonitorOff size={13} /> Dejar de compartir
+                        </>
+                      ) : (
+                        <>
+                          <MonitorUp size={13} className="text-blue-bright" />
+                          <span className="hidden sm:inline">Compartir pantalla</span>
+                          <span className="sm:hidden">Pantalla</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                   {room.platform === "youtube" && (
                     <a href="#playlist" className="text-xs text-blue-bright hover:text-white">
                       Cola ({room.playlist.length})
@@ -331,6 +379,27 @@ export default function RoomPage() {
                   )}
                 </div>
               </div>
+            )}
+            {screenShare.error && !screenShare.activeSharer && (
+              <p
+                role="alert"
+                className="rounded-lg border border-rose-400/25 bg-rose-400/10 px-3 py-1.5 text-xs text-rose-200"
+              >
+                {screenShare.error}
+              </p>
+            )}
+            {screenShare.activeSharer && (
+              <ScreenSharePanel
+                sharer={screenShare.activeSharer}
+                isSelf={screenShare.isSharing}
+                stream={screenShare.stream}
+                status={screenShare.status}
+                viewerCount={screenShare.viewerCount}
+                error={screenShare.error}
+                compact={keyboardOpen}
+                onStop={() => screenShare.stopSharing(true)}
+                onRetry={screenShare.retryViewing}
+              />
             )}
             {isCrunchyroll ? (
               <CrunchyrollPanel

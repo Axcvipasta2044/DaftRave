@@ -57,6 +57,12 @@ export interface TypingUser {
   name: string;
 }
 
+export interface RoomSignalEvent {
+  name: string;
+  clientId: string;
+  data: Record<string, unknown>;
+}
+
 function isVideoId(value: unknown): value is string {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{11}$/.test(value);
 }
@@ -541,6 +547,7 @@ export function useRoom(
   const lastTypingSentAtRef = useRef(0);
   const stopTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSystemEventAtRef = useRef(new Map<string, number>());
+  const screenSignalHandlerRef = useRef<((event: RoomSignalEvent) => void) | null>(null);
 
   getLiveTimeRef.current = getLiveTime;
   if (displayName) displayNameRef.current = displayName;
@@ -841,6 +848,30 @@ export function useRoom(
       }
 
       if (!current) return;
+
+      if (message.name.startsWith("screen:")) {
+        const senderId = message.clientId ?? "";
+        if (message.name === "screen:start" || message.name === "screen:stop") {
+          const actorName =
+            presenceUsersRef.current.get(senderId)?.name ||
+            current.users.find((user) => user.id === senderId)?.name ||
+            (typeof data.userName === "string" && data.userName.trim()
+              ? data.userName.trim().slice(0, 24)
+              : "Alguien");
+          appendSystemMessage(
+            message.name === "screen:start"
+              ? `${actorName} empezó a compartir pantalla`
+              : `${actorName} dejó de compartir pantalla`,
+            `${message.name}:${senderId}`,
+          );
+        }
+        screenSignalHandlerRef.current?.({
+          name: message.name,
+          clientId: senderId,
+          data,
+        });
+        return;
+      }
 
       if (message.name === "competition:start") {
         if (
@@ -1647,6 +1678,11 @@ export function useRoom(
               const leavingName = existing?.name || fallbackUser?.name || memberInfo.name;
               presenceUsersRef.current.delete(member.clientId);
               clearTypingUser(member.clientId);
+              screenSignalHandlerRef.current?.({
+                name: "screen:peer-left",
+                clientId: member.clientId,
+                data: {},
+              });
               if (member.clientId === current?.hostId && sessionUserId !== current.hostId) {
                 setNotice(HOST_DISCONNECTED_NOTICE);
               }
@@ -2150,6 +2186,21 @@ export function useRoom(
     client.connection.connect();
   }, []);
 
+  const setScreenSignalHandler = useCallback(
+    (handler: ((event: RoomSignalEvent) => void) | null) => {
+      screenSignalHandlerRef.current = handler;
+    },
+    [],
+  );
+
+  const publishSignal = useCallback(
+    (eventName: string, data: Record<string, unknown>) => {
+      if (!eventName.startsWith("screen:")) return Promise.resolve(false);
+      return publish(eventName, data);
+    },
+    [publish],
+  );
+
   const leaveRoom = useCallback(() => {
     outboxRef.current = [];
     clearCachedRoom(roomId);
@@ -2191,5 +2242,7 @@ export function useRoom(
     requestSync,
     reconnect,
     leaveRoom,
+    publishSignal,
+    setScreenSignalHandler,
   };
 }
