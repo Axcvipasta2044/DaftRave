@@ -30,6 +30,7 @@
               ? payload.displayName.trim().slice(0, 24)
               : "Invitado",
           serverUrl: window.location.origin,
+          overlayCollapsed: false,
           activeSession: {
             roomId: payload.roomId,
             userId: typeof payload.userId === "string" ? payload.userId : null,

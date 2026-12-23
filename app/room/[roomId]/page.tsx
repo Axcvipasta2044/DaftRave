@@ -111,29 +111,28 @@ export default function RoomPage() {
     setScreenSignalHandler,
   });
 
-  // Sync active screen-share session with the daftRave browser extension using the exact same
-  // identity so the draggable floating chat stays on your session across tabs/apps.
+  // Sync screen-share room session with the daftRave browser extension immediately upon entering
+  // the room (or starting a screen share in any room) using the exact same identity.
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (screenShare.isSharing && room?.roomId) {
-      const cached = takeCachedRoom(room.roomId);
-      window.postMessage(
-        {
-          type: "DAFTRIVE_SYNC_SESSION",
-          session: {
-            roomId: room.roomId,
-            userId: cached?.userId || userId || null,
-            hostCredential: cached?.hostCredential || null,
-            displayName: displayName || "Invitado",
-            platform: "screen",
-          },
+    if (typeof window === "undefined" || !room?.roomId) return;
+    const shouldSyncFloatingChat = room.platform === "screen" || screenShare.isSharing;
+    if (!shouldSyncFloatingChat) return;
+
+    const cached = takeCachedRoom(room.roomId);
+    window.postMessage(
+      {
+        type: "DAFTRIVE_SYNC_SESSION",
+        session: {
+          roomId: room.roomId,
+          userId: cached?.userId || userId || null,
+          hostCredential: cached?.hostCredential || null,
+          displayName: displayName || "Invitado",
+          platform: "screen",
         },
-        "*",
-      );
-    } else if (!screenShare.isSharing) {
-      window.postMessage({ type: "DAFTRIVE_CLEAR_SESSION" }, "*");
-    }
-  }, [screenShare.isSharing, room?.roomId, userId, displayName]);
+      },
+      "*",
+    );
+  }, [room?.platform, room?.roomId, screenShare.isSharing, userId, displayName]);
 
   function submitGuestName(event: FormEvent) {
     event.preventDefault();
@@ -152,6 +151,7 @@ export default function RoomPage() {
   }
 
   function leave() {
+    window.postMessage({ type: "DAFTRIVE_CLEAR_SESSION" }, "*");
     screenShare.stopSharing(true);
     leaveRoom();
     router.push("/");
