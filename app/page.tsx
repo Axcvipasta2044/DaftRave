@@ -6,6 +6,7 @@ import {
   Camera,
   Clapperboard,
   Link2,
+  MonitorUp,
   Puzzle,
   Radio,
   Music2,
@@ -114,7 +115,7 @@ export default function HomePage() {
         return;
       }
       bilibiliVideoId = serializeBilibiliVideoId(parsedVideo);
-    } else {
+    } else if (platform === "tiktok") {
       tiktokVideoId = getTikTokVideoId(videoLink);
       if (!tiktokVideoId) {
         setError("Pega un enlace válido de un video de TikTok.");
@@ -175,6 +176,7 @@ export default function HomePage() {
   const isCrunchyroll = platform === "crunchyroll";
   const isBilibili = platform === "bilibili";
   const isTikTok = platform === "tiktok";
+  const isScreen = platform === "screen";
 
   return (
     <main className="safe-area-x relative min-h-[100dvh] w-full overflow-x-clip bg-ink pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-white">
@@ -224,6 +226,9 @@ export default function HomePage() {
               <Clapperboard size={15} className="shrink-0 text-emerald-300" /> Bilibili
             </span>
             <span className="flex items-center gap-2">
+              <MonitorUp size={15} className="shrink-0 text-cyan-300" /> Compartir pantalla
+            </span>
+            <span className="flex items-center gap-2">
               <Users size={15} className="shrink-0 text-blue-bright" /> Salas compartidas
             </span>
             <span className="flex items-center gap-2">
@@ -241,7 +246,7 @@ export default function HomePage() {
           <div
             role="tablist"
             aria-label="Plataforma de video"
-            className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-[#1c2838] bg-[#070b11] p-1 sm:grid-cols-4"
+            className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-[#1c2838] bg-[#070b11] p-1 sm:grid-cols-3"
           >
             <button
               type="button"
@@ -315,6 +320,24 @@ export default function HomePage() {
               <Music2 size={14} className={isTikTok ? "text-pink-300" : "text-muted"} />
               <span>TikTok</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isScreen}
+              onClick={() => {
+                setPlatform("screen");
+                setVideoLink("");
+                setError("");
+              }}
+              className={`col-span-2 flex h-10 items-center justify-center gap-1.5 rounded-lg text-[11px] font-semibold transition sm:text-xs ${
+                isScreen
+                  ? "bg-cyan-400/15 text-white ring-1 ring-cyan-300/60"
+                  : "text-muted hover:text-white"
+              }`}
+            >
+              <MonitorUp size={14} className={isScreen ? "text-cyan-300" : "text-muted"} />
+              <span>Compartir pantalla</span>
+            </button>
           </div>
 
           <input
@@ -364,31 +387,40 @@ export default function HomePage() {
                 className="h-11 min-w-0 flex-1 rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
               />
             </div>
-            <label className="mt-4 block text-xs font-medium text-[#cbd6e5]" htmlFor="start-video">
-              {isCrunchyroll
-                ? "Episodio de Crunchyroll"
-                : isBilibili
-                  ? "Video de Bilibili"
-                  : isTikTok
-                    ? "Video de TikTok"
-                    : "Video para empezar"}
-            </label>
-            <input
-              id="start-video"
-              type="url"
-              value={videoLink}
-              onChange={(event) => setVideoLink(event.target.value)}
-              placeholder={
-                isCrunchyroll
-                  ? "https://www.crunchyroll.com/es/watch/..."
-                  : isBilibili
-                    ? "https://www.bilibili.com/video/BV..."
-                    : isTikTok
-                      ? "https://www.tiktok.com/@usuario/video/..."
-                      : "Pega un enlace de YouTube"
-              }
-              className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
-            />
+            {!isScreen ? (
+              <>
+                <label className="mt-4 block text-xs font-medium text-[#cbd6e5]" htmlFor="start-video">
+                  {isCrunchyroll
+                    ? "Episodio de Crunchyroll"
+                    : isBilibili
+                      ? "Video de Bilibili"
+                      : isTikTok
+                        ? "Video de TikTok"
+                        : "Video para empezar"}
+                </label>
+                <input
+                  id="start-video"
+                  type="url"
+                  value={videoLink}
+                  onChange={(event) => setVideoLink(event.target.value)}
+                  placeholder={
+                    isCrunchyroll
+                      ? "https://www.crunchyroll.com/es/watch/..."
+                      : isBilibili
+                        ? "https://www.bilibili.com/video/BV..."
+                        : isTikTok
+                          ? "https://www.tiktok.com/@usuario/video/..."
+                          : "Pega un enlace de YouTube"
+                  }
+                  className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
+                />
+              </>
+            ) : (
+              <p className="mt-4 rounded-lg border border-cyan-400/20 bg-cyan-400/5 px-3 py-2.5 text-[11px] leading-4 text-[#b8d3df]">
+                Crea una sala lista para transmitir tu pantalla (con audio opcional) en tiempo real
+                a tus amigos. No necesitas pegar ningún enlace.
+              </p>
+            )}
             {isCrunchyroll && (
               <p className="mt-2 text-[11px] leading-4 text-[#a2afc2]">
                 Cada persona abre Crunchyroll con su propia cuenta.{" "}
@@ -420,7 +452,9 @@ export default function HomePage() {
                     ? "bg-emerald-600 hover:bg-emerald-500"
                     : isTikTok
                       ? "bg-pink-600 hover:bg-pink-500"
-                      : "bg-blue hover:bg-blue-bright"
+                      : isScreen
+                        ? "bg-cyan-600 hover:bg-cyan-500"
+                        : "bg-blue hover:bg-blue-bright"
               }`}
             >
               {busy
@@ -431,7 +465,9 @@ export default function HomePage() {
                     ? "Crear sala de Bilibili"
                     : isTikTok
                       ? "Crear sala de TikTok"
-                      : "Crear sala"}{" "}
+                      : isScreen
+                        ? "Crear sala para compartir pantalla"
+                        : "Crear sala"}{" "}
               {!busy && <ArrowRight size={16} />}
             </button>
           </form>

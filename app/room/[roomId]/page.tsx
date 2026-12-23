@@ -245,6 +245,7 @@ export default function RoomPage() {
   const isCrunchyroll = room.platform === "crunchyroll";
   const isBilibili = room.platform === "bilibili";
   const isTikTok = room.platform === "tiktok";
+  const isScreenRoom = room.platform === "screen";
   const activeTikTokPoll = room.tiktokGame?.entries.find(
     (entry) => entry.id === room.tiktokGame?.currentEntryId,
   );
@@ -326,7 +327,9 @@ export default function RoomPage() {
                       ? "Bilibili"
                       : isTikTok
                         ? "TikTok"
-                        : "Ahora en reproducción"}
+                        : isScreenRoom
+                          ? "Pantalla compartida"
+                          : "Ahora en reproducción"}
                 </h2>
                 <div className="flex items-center gap-2 sm:gap-3">
                   {screenShare.isSupported && (
@@ -401,7 +404,33 @@ export default function RoomPage() {
                 onRetry={screenShare.retryViewing}
               />
             )}
-            {isCrunchyroll ? (
+            {isScreenRoom ? (
+              !screenShare.activeSharer && (
+                <div className="panel flex aspect-video flex-col items-center justify-center gap-3 p-6 text-center">
+                  <span className="grid h-14 w-14 place-items-center rounded-2xl border border-cyan-400/30 bg-cyan-400/10 text-cyan-300">
+                    <MonitorUp size={26} />
+                  </span>
+                  <h3 className="text-base font-semibold text-white">
+                    Sala lista para compartir pantalla
+                  </h3>
+                  <p className="max-w-sm text-xs leading-5 text-muted">
+                    {screenShare.isSupported
+                      ? "Pulsa el botón para transmitir tu pantalla, pestaña o ventana (con audio opcional) a todos en la sala."
+                      : "Tu navegador no permite iniciar la transmisión de pantalla desde la web, pero sí puedes ver cuando alguien más comparta desde PC."}
+                  </p>
+                  {screenShare.isSupported && (
+                    <button
+                      type="button"
+                      disabled={connectionStatus !== "connected"}
+                      onClick={() => void screenShare.startSharing()}
+                      className="mt-1 inline-flex h-11 items-center gap-2 rounded-lg bg-cyan-600 px-5 text-sm font-semibold text-white transition hover:bg-cyan-500 disabled:opacity-50"
+                    >
+                      <MonitorUp size={17} /> Compartir mi pantalla
+                    </button>
+                  )}
+                </div>
+              )
+            ) : isCrunchyroll ? (
               <CrunchyrollPanel
                 roomId={room.roomId}
                 crunchyrollUrl={room.crunchyrollUrl ?? null}

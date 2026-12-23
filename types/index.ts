@@ -5,7 +5,7 @@ export type ConnectionStatus =
   | "disconnected"
   | "failed";
 
-export type RoomPlatform = "youtube" | "crunchyroll" | "bilibili" | "tiktok";
+export type RoomPlatform = "youtube" | "crunchyroll" | "bilibili" | "tiktok" | "screen";
 
 export interface RoomUser {
   id: string;

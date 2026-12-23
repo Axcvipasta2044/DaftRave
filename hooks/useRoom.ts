@@ -338,7 +338,8 @@ function isValidSnapshot(
     candidate.platform !== "youtube" &&
     candidate.platform !== "crunchyroll" &&
     candidate.platform !== "bilibili" &&
-    candidate.platform !== "tiktok"
+    candidate.platform !== "tiktok" &&
+    candidate.platform !== "screen"
   ) {
     return false;
   }
@@ -745,7 +746,11 @@ export function useRoom(
             ? "crunchyroll"
             : snapshot.platform === "bilibili"
               ? "bilibili"
-              : "youtube",
+              : snapshot.platform === "tiktok"
+                ? "tiktok"
+                : snapshot.platform === "screen"
+                  ? "screen"
+                  : "youtube",
         subAdminIds: subAdmins,
         crunchyrollUrl: snapshot.crunchyrollUrl
           ? normalizeCrunchyrollUrl(snapshot.crunchyrollUrl)
