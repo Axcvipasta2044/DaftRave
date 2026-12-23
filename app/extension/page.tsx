@@ -14,7 +14,7 @@ import {
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Extensión daftRave v1.1 — 2 modos en 1",
+  title: "Extensión daftRave v1.1.1 — 2 modos en 1",
   description:
     "La extensión de daftRave tiene 2 modos separados con la misma sesión: Watch Party en Crunchyroll y Solo Chat Flotante movible al compartir pantalla.",
 };
@@ -40,7 +40,7 @@ export default function ExtensionPage() {
       <section className="mx-auto max-w-4xl pb-16 pt-4 sm:pt-8">
         <div className="panel overflow-hidden p-6 sm:p-8">
           <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/35 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-300">
-            <Puzzle size={14} /> v1.1.0 · Gratis · Chrome, Brave, Edge y Firefox
+            <Puzzle size={14} /> v1.1.1 · Gratis · Chrome, Brave, Edge y Firefox
           </div>
           <h1 className="mt-4 text-2xl font-semibold tracking-tight sm:text-4xl">
             Extensión daftRave
@@ -71,11 +71,11 @@ export default function ExtensionPage() {
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <a
-              href="/daftrave-extension.zip?v=1.1.0"
+              href="/daftrave-extension.zip?v=1.1.1"
               download="daftrave-extension.zip"
               className="inline-flex h-12 items-center gap-2 rounded-lg bg-cyan-600 px-5 text-sm font-semibold text-white transition hover:bg-cyan-500"
             >
-              <Download size={17} /> Descargar extensión v1.1 (.zip)
+              <Download size={17} /> Descargar extensión v1.1.1 (.zip)
             </a>
             <Link
               href="/"
@@ -118,7 +118,7 @@ export default function ExtensionPage() {
                 <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-blue/20 text-xs font-bold text-blue-bright">
                   4
                 </span>
-                <span>Verifica que diga versión <strong>1.1.0</strong>.</span>
+                <span>Verifica que diga versión <strong>1.1.1</strong> (reconoce automáticamente tu sala de pantalla compartida).</span>
               </li>
             </ol>
           </article>

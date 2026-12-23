@@ -51,7 +51,7 @@
   }
 
   document.documentElement.dataset.daftraveExtension = "1";
-  document.documentElement.dataset.daftraveExtensionVersion = "1.1.0";
+  document.documentElement.dataset.daftraveExtensionVersion = "1.1.1";
 
   const savedName = window.localStorage.getItem("daftrave-name");
   if (savedName && savedName.trim()) {
@@ -65,13 +65,13 @@
     saveSession(initialPageRoom);
   }
 
-  window.postMessage({ type: "DAFTRIVE_EXTENSION_READY", version: "1.1.0" }, "*");
+  window.postMessage({ type: "DAFTRIVE_EXTENSION_READY", version: "1.1.1" }, "*");
 
   window.addEventListener("message", (event) => {
     if (event.source !== window || !event.data || typeof event.data.type !== "string") return;
 
     if (event.data.type === "DAFTRIVE_EXTENSION_PING") {
-      window.postMessage({ type: "DAFTRIVE_EXTENSION_READY", version: "1.1.0" }, "*");
+      window.postMessage({ type: "DAFTRIVE_EXTENSION_READY", version: "1.1.1" }, "*");
       return;
     }
 
