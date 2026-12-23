@@ -190,10 +190,10 @@ export default function HomePage() {
         <div className="ml-auto flex items-center gap-3">
           <Link
             href="/extension"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#263448] bg-[#0b1018] px-3 py-1.5 text-xs font-medium text-[#d9e3f2] transition hover:border-[#F47521]/60 hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-[#0b1018] px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:border-cyan-300/70 hover:text-white"
           >
-            <Puzzle size={14} className="text-[#F47521]" />
-            <span>Extensión</span>
+            <Puzzle size={14} className="text-cyan-300" />
+            <span>Extensión v1.1</span>
           </Link>
           <span className="hidden items-center gap-2 text-xs text-muted sm:flex">
             <span className="h-2 w-2 rounded-full bg-emerald-400" /> En tiempo real
@@ -212,7 +212,7 @@ export default function HomePage() {
             <span className="text-blue-bright">Anywhere.</span>
           </h1>
           <p className="mt-4 max-w-lg text-sm leading-6 text-muted sm:mt-6 sm:text-lg sm:leading-7">
-            Disfruta YouTube, Crunchyroll y Bilibili con tus amigos. Crea una sala, comparte el código y véanlos juntos.
+            Disfruta YouTube, Crunchyroll, Bilibili, TikTok o comparte tu pantalla con amigos en tiempo real.
           </p>
           <PwaInstallButton />
           <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2.5 text-xs text-[#a2afc2] sm:mt-9">
@@ -417,8 +417,12 @@ export default function HomePage() {
               </>
             ) : (
               <p className="mt-4 rounded-lg border border-cyan-400/20 bg-cyan-400/5 px-3 py-2.5 text-[11px] leading-4 text-[#b8d3df]">
-                Crea una sala lista para transmitir tu pantalla (con audio opcional) en tiempo real
-                a tus amigos. No necesitas pegar ningún enlace.
+                Crea una sala para transmitir tu pantalla (con audio opcional) sin pegar ningún enlace.
+                Con la{" "}
+                <Link href="/extension" className="font-medium text-cyan-300 underline underline-offset-2 hover:text-white">
+                  extensión v1.1
+                </Link>{" "}
+                tendrás solo el chat flotante movible y minimizable al cambiar de pestaña o usar apps.
               </p>
             )}
             {isCrunchyroll && (
