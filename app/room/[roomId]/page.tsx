@@ -118,20 +118,45 @@ export default function RoomPage() {
     const shouldSyncFloatingChat = room.platform === "screen" || screenShare.isSharing;
     if (!shouldSyncFloatingChat) return;
 
-    const cached = takeCachedRoom(room.roomId);
-    window.postMessage(
-      {
-        type: "DAFTRIVE_SYNC_SESSION",
-        session: {
-          roomId: room.roomId,
-          userId: cached?.userId || userId || null,
-          hostCredential: cached?.hostCredential || null,
-          displayName: displayName || "Invitado",
-          platform: "screen",
+    const sendSession = () => {
+      const cached = takeCachedRoom(room.roomId);
+      const resolvedUserId = cached?.userId || userId || null;
+      const resolvedName = displayName || "Invitado";
+
+      document.documentElement.dataset.daftraveRoomId = room.roomId;
+      document.documentElement.dataset.daftravePlatform = "screen";
+      if (resolvedUserId) {
+        document.documentElement.dataset.daftraveUserId = resolvedUserId;
+      }
+
+      window.postMessage(
+        {
+          type: "DAFTRIVE_SYNC_SESSION",
+          session: {
+            roomId: room.roomId,
+            userId: resolvedUserId,
+            hostCredential: cached?.hostCredential || null,
+            displayName: resolvedName,
+            platform: "screen",
+          },
         },
-      },
-      "*",
-    );
+        "*",
+      );
+    };
+
+    const handleExtensionReady = (event: MessageEvent) => {
+      if (event.source === window && event.data?.type === "DAFTRIVE_EXTENSION_READY") {
+        sendSession();
+      }
+    };
+
+    window.addEventListener("message", handleExtensionReady);
+    sendSession();
+    window.postMessage({ type: "DAFTRIVE_EXTENSION_PING" }, "*");
+
+    return () => {
+      window.removeEventListener("message", handleExtensionReady);
+    };
   }, [room?.platform, room?.roomId, screenShare.isSharing, userId, displayName]);
 
   function submitGuestName(event: FormEvent) {

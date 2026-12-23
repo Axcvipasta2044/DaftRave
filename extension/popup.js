@@ -79,6 +79,22 @@ async function init() {
   }
 
   if (currentTab && isRegularWebTab(currentTab)) {
+    const urlMatch = /\/room\/([A-Fa-f0-9]{8})(?:[/?#]|$)/.exec(currentTab.url || "");
+    if (urlMatch) {
+      const detectedRoomId = urlMatch[1].toUpperCase();
+      void chrome.storage.local.set({
+        overlayCollapsed: false,
+        activeSession: {
+          roomId: detectedRoomId,
+          userId: null,
+          hostCredential: null,
+          platform: "screen",
+          floatingEnabled: true,
+        },
+      });
+      showActive(detectedRoomId);
+    }
+
     chrome.tabs.sendMessage(currentTab.id, { type: "DAFTRIVE_POPUP_STATUS" }, (status) => {
       if (chrome.runtime.lastError || !status || !status.roomId) return;
       showActive(status.roomId);
