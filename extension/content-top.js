@@ -265,7 +265,7 @@
         sentAt: now,
         snapshot: {
           ...current,
-          platform: "crunchyroll",
+          platform: state.platform,
           crunchyrollUrl: current.crunchyrollUrl || normalizeUrl(window.location.href),
           currentTime: computeAccurateTime(),
           isPlaying: state.livePlaying,
@@ -454,7 +454,7 @@
     }
   }
 
-  function disconnectRoom() {
+  function disconnectRoom(clearStorage = true) {
     clearSnapshotTimers();
     state.waitingForSnapshot = false;
     state.outbox = [];
@@ -482,12 +482,14 @@
     state.notice = "";
     state.replyingTo = null;
     state.pendingEpisodeUrl = null;
-    chrome.storage.local.remove(["activeSession"]).catch(() => undefined);
+    if (clearStorage) {
+      chrome.storage.local.remove(["activeSession"]).catch(() => undefined);
+    }
     renderUI();
   }
 
   async function connectRoom({ roomId, displayName, serverUrl, hostId, hostCredential, platform }) {
-    disconnectRoom();
+    disconnectRoom(false);
     if (!ROOM_ID_RE.test(roomId)) return;
 
     state.roomId = roomId;
@@ -509,7 +511,7 @@
       state.room = {
         roomId,
         name: `Sala de ${state.displayName}`,
-        platform: "crunchyroll",
+        platform: state.platform,
         hostId,
         subAdminIds: [],
         users: [{ id: hostId, name: state.displayName, isHost: true, isSubAdmin: false }],
@@ -530,6 +532,8 @@
           roomId: state.roomId,
           userId: state.userId,
           hostCredential: state.hostCredential,
+          platform: state.platform,
+          floatingEnabled: true,
         },
       })
       .catch(() => undefined);
@@ -1237,7 +1241,12 @@
     if (message.type === "DAFTRIVE_POPUP_TOGGLE") {
       if (state.roomId) {
         state.collapsed = !state.collapsed;
+        if (!state.collapsed) state.unreadCount = 0;
+        chrome.storage.local.set({ overlayCollapsed: state.collapsed }).catch(() => undefined);
         renderUI();
+      } else {
+        chrome.storage.local.set({ overlayCollapsed: false }).catch(() => undefined);
+        void checkAutoJoin();
       }
       sendResponse({ ok: true });
       return;
@@ -1302,10 +1311,15 @@
     if (changes.activeSession) {
       const next = changes.activeSession.newValue;
       if (!next && state.roomId) {
-        disconnectRoom();
+        disconnectRoom(false);
       } else if (next && next.floatingEnabled && next.roomId && next.roomId !== state.roomId) {
         void checkAutoJoin();
       }
+    }
+    if (changes.overlayCollapsed && typeof changes.overlayCollapsed.newValue === "boolean" && state.roomId) {
+      state.collapsed = changes.overlayCollapsed.newValue;
+      if (!state.collapsed) state.unreadCount = 0;
+      renderUI();
     }
   });
 

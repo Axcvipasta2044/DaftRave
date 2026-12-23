@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "daftRave — Watch Party & Chat Flotante",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Sincroniza Crunchyroll y lleva el chat flotante movible de daftRave al compartir pantalla o usar otras apps.",
   "permissions": ["storage"],
   "host_permissions": [
