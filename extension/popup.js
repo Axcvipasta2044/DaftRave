@@ -12,9 +12,12 @@ const activeBox = document.getElementById("active-box");
 const setupBox = document.getElementById("setup-box");
 const activeCode = document.getElementById("active-code");
 const toggleBtn = document.getElementById("toggle-overlay");
+const popoutBtn = document.getElementById("popout-btn");
+const popoutSetupBtn = document.getElementById("popout-setup-btn");
 const leaveBtn = document.getElementById("leave-room");
 
 let currentTab = null;
+let activeRoomId = "";
 
 function showError(message) {
   if (!message) {
@@ -32,32 +35,55 @@ function getServerUrl() {
 }
 
 function isCrunchyrollTab(tab) {
-  return Boolean(tab && typeof tab.url === "string" && /^https:\/\/(?:www\.)?crunchyroll\.com\//.test(tab.url));
+  return Boolean(
+    tab && typeof tab.url === "string" && /^https:\/\/(?:www\.)?crunchyroll\.com\//.test(tab.url),
+  );
+}
+
+function isRegularWebTab(tab) {
+  return Boolean(tab && typeof tab.url === "string" && /^https?:\/\//.test(tab.url));
+}
+
+function showActive(roomId) {
+  activeRoomId = roomId;
+  activeCode.textContent = roomId;
+  activeBox.classList.remove("hidden");
+  setupBox.classList.add("hidden");
 }
 
 async function init() {
-  const stored = await chrome.storage.local.get(["displayName", "serverUrl"]);
+  const stored = await chrome.storage.local.get(["displayName", "serverUrl", "activeSession"]);
   if (stored.displayName) nameInput.value = stored.displayName;
   serverInput.value = stored.serverUrl || DEFAULT_SERVER_URL;
 
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   currentTab = tabs[0] || null;
 
-  if (!isCrunchyrollTab(currentTab)) {
+  if (isCrunchyrollTab(currentTab)) {
+    tabHint.textContent = "Listo para sincronizar este episodio de Crunchyroll con chat flotante movible.";
+  } else if (isRegularWebTab(currentTab)) {
+    createBtn.textContent = "Crear sala con chat flotante";
+    tabHint.textContent =
+      "Puedes abrir el chat flotante movible sobre esta pestaña o en una ventana aparte para otras apps.";
+  } else {
     createBtn.disabled = true;
     joinBtn.disabled = true;
-    tabHint.textContent = "Abre primero un episodio en crunchyroll.com con tu cuenta y vuelve a abrir esta extensión.";
+    popoutSetupBtn.classList.remove("hidden");
+    tabHint.textContent =
+      "Esta pestaña es interna del navegador. Usa 'Abrir ventana flotante' para llevar el chat sobre cualquier app.";
+  }
+
+  if (stored.activeSession && ROOM_ID_RE.test(stored.activeSession.roomId)) {
+    showActive(stored.activeSession.roomId);
     return;
   }
 
-  tabHint.textContent = "Listo para sincronizar este episodio de Crunchyroll con tus amigos.";
-
-  chrome.tabs.sendMessage(currentTab.id, { type: "DAFTRIVE_POPUP_STATUS" }, (status) => {
-    if (chrome.runtime.lastError || !status || !status.roomId) return;
-    activeCode.textContent = status.roomId;
-    activeBox.classList.remove("hidden");
-    setupBox.classList.add("hidden");
-  });
+  if (currentTab && isRegularWebTab(currentTab)) {
+    chrome.tabs.sendMessage(currentTab.id, { type: "DAFTRIVE_POPUP_STATUS" }, (status) => {
+      if (chrome.runtime.lastError || !status || !status.roomId) return;
+      showActive(status.roomId);
+    });
+  }
 }
 
 codeInput.addEventListener("input", () => {
@@ -69,10 +95,6 @@ createBtn.addEventListener("click", async () => {
   const displayName = nameInput.value.trim();
   if (!displayName) {
     showError("Escribe tu nombre primero.");
-    return;
-  }
-  if (!isCrunchyrollTab(currentTab)) {
-    showError("Abre primero una pestaña de crunchyroll.com.");
     return;
   }
 
@@ -91,20 +113,31 @@ createBtn.addEventListener("click", async () => {
         return;
       }
 
-      chrome.tabs.sendMessage(
-        currentTab.id,
-        {
-          type: "DAFTRIVE_POPUP_CONNECT",
-          roomId: res.data.roomId,
-          displayName,
-          serverUrl,
-          hostId: res.data.hostId,
-          hostCredential: res.data.hostCredential,
-        },
-        () => {
-          window.close();
-        },
-      );
+      const session = {
+        roomId: res.data.roomId,
+        userId: res.data.hostId,
+        hostCredential: res.data.hostCredential,
+        platform: isCrunchyrollTab(currentTab) ? "crunchyroll" : "screen",
+        floatingEnabled: true,
+      };
+      void chrome.storage.local.set({ activeSession: session, overlayCollapsed: false });
+
+      if (currentTab && isRegularWebTab(currentTab)) {
+        chrome.tabs.sendMessage(
+          currentTab.id,
+          {
+            type: "DAFTRIVE_POPUP_CONNECT",
+            roomId: session.roomId,
+            displayName,
+            serverUrl,
+            hostId: session.userId,
+            hostCredential: session.hostCredential,
+          },
+          () => window.close(),
+        );
+      } else {
+        window.close();
+      }
     },
   );
 });
@@ -121,28 +154,70 @@ joinBtn.addEventListener("click", async () => {
     showError("El código debe tener 8 caracteres.");
     return;
   }
-  if (!isCrunchyrollTab(currentTab)) {
-    showError("Abre primero un episodio en crunchyroll.com.");
-    return;
-  }
 
   const serverUrl = getServerUrl();
-  await chrome.storage.local.set({ displayName, serverUrl });
-  chrome.tabs.sendMessage(
-    currentTab.id,
-    { type: "DAFTRIVE_POPUP_CONNECT", roomId, displayName, serverUrl },
+  await chrome.storage.local.set({
+    displayName,
+    serverUrl,
+    overlayCollapsed: false,
+    activeSession: {
+      roomId,
+      userId: null,
+      hostCredential: null,
+      platform: isCrunchyrollTab(currentTab) ? "crunchyroll" : "screen",
+      floatingEnabled: true,
+    },
+  });
+
+  if (currentTab && isRegularWebTab(currentTab)) {
+    chrome.tabs.sendMessage(
+      currentTab.id,
+      { type: "DAFTRIVE_POPUP_CONNECT", roomId, displayName, serverUrl },
+      () => window.close(),
+    );
+  } else {
+    window.close();
+  }
+});
+
+popoutSetupBtn.addEventListener("click", () => {
+  const roomId = codeInput.value.trim().toUpperCase();
+  if (!ROOM_ID_RE.test(roomId)) {
+    showError("Escribe primero un código de sala de 8 caracteres.");
+    return;
+  }
+  chrome.runtime.sendMessage(
+    { type: "DAFTRIVE_OPEN_POPUP_CHAT", roomId, serverUrl: getServerUrl() },
+    () => window.close(),
+  );
+});
+
+popoutBtn.addEventListener("click", () => {
+  if (!activeRoomId) return;
+  chrome.runtime.sendMessage(
+    { type: "DAFTRIVE_OPEN_POPUP_CHAT", roomId: activeRoomId, serverUrl: getServerUrl() },
     () => window.close(),
   );
 });
 
 toggleBtn.addEventListener("click", () => {
-  if (!currentTab) return;
+  if (!currentTab || !isRegularWebTab(currentTab)) {
+    void chrome.storage.local.get(["overlayCollapsed"]).then((s) => {
+      void chrome.storage.local.set({ overlayCollapsed: !s.overlayCollapsed });
+      window.close();
+    });
+    return;
+  }
   chrome.tabs.sendMessage(currentTab.id, { type: "DAFTRIVE_POPUP_TOGGLE" }, () => window.close());
 });
 
 leaveBtn.addEventListener("click", () => {
-  if (!currentTab) return;
-  chrome.tabs.sendMessage(currentTab.id, { type: "DAFTRIVE_POPUP_LEAVE" }, () => window.close());
+  void chrome.storage.local.remove(["activeSession"]);
+  if (currentTab && isRegularWebTab(currentTab)) {
+    chrome.tabs.sendMessage(currentTab.id, { type: "DAFTRIVE_POPUP_LEAVE" }, () => window.close());
+  } else {
+    window.close();
+  }
 });
 
 void init();

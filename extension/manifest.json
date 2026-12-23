@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "daftRave — Crunchyroll Watch Party",
-  "version": "1.0.0",
-  "description": "Sincroniza Crunchyroll con amigos usando tu propia cuenta, con chat y respuestas en tiempo real.",
+  "name": "daftRave — Watch Party & Chat Flotante",
+  "version": "1.1.0",
+  "description": "Sincroniza Crunchyroll y lleva el chat flotante movible de daftRave al compartir pantalla o usar otras apps.",
   "permissions": ["storage"],
   "host_permissions": [
     "https://*.crunchyroll.com/*",
@@ -33,7 +33,11 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://www.crunchyroll.com/*", "https://crunchyroll.com/*"],
+      "matches": ["https://*/*", "http://*/*"],
+      "exclude_matches": [
+        "https://*.vercel.app/*",
+        "http://localhost:3000/*"
+      ],
       "js": ["vendor/ably-device.min.js", "content-top.js"],
       "run_at": "document_idle"
     },

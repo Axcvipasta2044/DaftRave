@@ -61,6 +61,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // Open a compact movable chat popup window for use alongside other desktop apps.
+  if (message.type === "DAFTRIVE_OPEN_POPUP_CHAT") {
+    (async () => {
+      try {
+        const baseUrl = message.serverUrl
+          ? normalizeServerUrl(message.serverUrl)
+          : await getServerUrl();
+        const roomId = typeof message.roomId === "string" ? message.roomId.toUpperCase() : "";
+        if (!/^[A-F0-9]{8}$/.test(roomId)) {
+          sendResponse({ ok: false, error: "Código de sala no válido." });
+          return;
+        }
+        const url = `${baseUrl}/room/${roomId}`;
+        if (chrome.windows && typeof chrome.windows.create === "function") {
+          await chrome.windows.create({
+            url,
+            type: "popup",
+            width: 380,
+            height: 620,
+            focused: true,
+          });
+        } else {
+          await chrome.tabs.create({ url });
+        }
+        sendResponse({ ok: true });
+      } catch (error) {
+        sendResponse({ ok: false, error: String(error && error.message ? error.message : error) });
+      }
+    })();
+    return true;
+  }
+
   // Relay video events from the Crunchyroll player iframe (static.crunchyroll.com) to the top frame.
   if (message.type === "DAFTRIVE_VIDEO_EVENT" && sender.tab && typeof sender.tab.id === "number") {
     chrome.tabs.sendMessage(sender.tab.id, message, { frameId: 0 }).catch(() => undefined);

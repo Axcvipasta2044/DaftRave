@@ -111,6 +111,27 @@ export default function RoomPage() {
     setScreenSignalHandler,
   });
 
+  // Sync active screen-share session with the daftRave browser extension so the draggable
+  // floating chat appears automatically when switching tabs or using other apps.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (screenShare.isSharing && room?.roomId) {
+      window.postMessage(
+        {
+          type: "DAFTRIVE_SYNC_SESSION",
+          session: {
+            roomId: room.roomId,
+            displayName: displayName || "Invitado",
+            platform: "screen",
+          },
+        },
+        "*",
+      );
+    } else if (!screenShare.isSharing) {
+      window.postMessage({ type: "DAFTRIVE_CLEAR_SESSION" }, "*");
+    }
+  }, [screenShare.isSharing, room?.roomId, displayName]);
+
   function submitGuestName(event: FormEvent) {
     event.preventDefault();
     const trimmed = nameInput.trim();

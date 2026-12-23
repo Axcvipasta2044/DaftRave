@@ -22,6 +22,8 @@
     emojiOpen: false,
     confirmHostId: null,
     collapsed: false,
+    unreadCount: 0,
+    pos: null,
     mounted: false,
     waitingForSnapshot: false,
     snapshotInterval: null,
@@ -30,8 +32,77 @@
     outbox: [],
   };
 
+  let hostEl = null;
   let shadowRoot = null;
   let els = {};
+  let dragMoved = false;
+
+  function applyHostPosition() {
+    if (!hostEl) return;
+    if (state.pos && typeof state.pos.left === "number" && typeof state.pos.top === "number") {
+      const w = hostEl.offsetWidth || (state.collapsed ? 170 : 330);
+      const h = hostEl.offsetHeight || (state.collapsed ? 40 : 500);
+      const maxLeft = Math.max(8, window.innerWidth - Math.min(w, window.innerWidth - 16) - 8);
+      const maxTop = Math.max(8, window.innerHeight - Math.min(h, window.innerHeight - 16) - 8);
+      const left = Math.min(Math.max(8, state.pos.left), maxLeft);
+      const top = Math.min(Math.max(8, state.pos.top), maxTop);
+      hostEl.style.left = `${left}px`;
+      hostEl.style.top = `${top}px`;
+      hostEl.style.right = "auto";
+      hostEl.style.bottom = "auto";
+    } else {
+      hostEl.style.left = "auto";
+      hostEl.style.top = "14px";
+      hostEl.style.right = "14px";
+      hostEl.style.bottom = "auto";
+    }
+  }
+
+  function makeDraggable(handleEl, onClick) {
+    if (!handleEl || !hostEl) return;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+
+    handleEl.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 && event.pointerType === "mouse") return;
+      if (event.target && event.target.closest && event.target.closest(".no-drag")) return;
+      dragging = true;
+      dragMoved = false;
+      const rect = hostEl.getBoundingClientRect();
+      startX = event.clientX;
+      startY = event.clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      handleEl.setPointerCapture?.(event.pointerId);
+    });
+
+    handleEl.addEventListener("pointermove", (event) => {
+      if (!dragging) return;
+      const dx = event.clientX - startX;
+      const dy = event.clientY - startY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
+      if (!dragMoved) return;
+      state.pos = { left: origLeft + dx, top: origTop + dy };
+      applyHostPosition();
+    });
+
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      if (dragMoved && state.pos) {
+        chrome.storage.local.set({ overlayPos: state.pos }).catch(() => undefined);
+      } else if (onClick && !dragMoved) {
+        onClick();
+      }
+    };
+    handleEl.addEventListener("pointerup", endDrag);
+    handleEl.addEventListener("pointercancel", endDrag);
+  }
+
+  window.addEventListener("resize", applyHostPosition);
 
   function normalizeUrl(input) {
     try {
@@ -363,6 +434,9 @@
         current.messages[idx] = confirmed;
       } else {
         current.messages = [...current.messages, confirmed].slice(-100);
+        if (state.collapsed && confirmed.userId !== state.userId) {
+          state.unreadCount += 1;
+        }
       }
       renderUI();
     }
@@ -422,6 +496,10 @@
     state.connectionStatus = "connecting";
     state.notice = "";
     state.collapsed = false;
+    state.unreadCount = 0;
+    const savedUi = await chrome.storage.local.get(["overlayPos", "overlayCollapsed"]).catch(() => ({}));
+    if (savedUi && savedUi.overlayPos) state.pos = savedUi.overlayPos;
+    if (savedUi && savedUi.overlayCollapsed === true) state.collapsed = true;
     ensureMounted();
 
     if (hostId && hostCredential) {
@@ -593,7 +671,7 @@
     if (state.mounted) return;
     state.mounted = true;
 
-    const hostEl = document.createElement("div");
+    hostEl = document.createElement("div");
     hostEl.id = "daftrave-crunchyroll-root";
     hostEl.style.position = "fixed";
     hostEl.style.top = "14px";
@@ -601,6 +679,7 @@
     hostEl.style.zIndex = "2147483647";
     hostEl.style.fontFamily = "Arial, Helvetica, sans-serif";
     document.documentElement.appendChild(hostEl);
+    applyHostPosition();
 
     shadowRoot = hostEl.attachShadow({ mode: "open" });
     shadowRoot.innerHTML = `
@@ -610,9 +689,15 @@
           display: inline-flex; align-items: center; gap: 8px;
           background: #0b1018; color: #f5f8ff; border: 1px solid #263448;
           border-radius: 999px; padding: 8px 14px; font-size: 12px; font-weight: 700;
-          cursor: pointer; box-shadow: 0 10px 30px rgba(0,0,0,.45);
+          cursor: grab; user-select: none; touch-action: none;
+          box-shadow: 0 10px 30px rgba(0,0,0,.45);
         }
-        .pill:hover { border-color: #f47521; }
+        .pill:active { cursor: grabbing; }
+        .pill:hover { border-color: #299dff; }
+        .unread-badge {
+          background: #ef4444; color: #fff; font-size: 10px; font-weight: 700;
+          border-radius: 999px; padding: 1px 6px; min-width: 18px; text-align: center;
+        }
         .dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; }
         .dot-on { background: #34d399; }
         .dot-wait { background: #fbbf24; }
@@ -626,9 +711,11 @@
           box-shadow: 0 20px 50px rgba(0,0,0,.6); overflow: hidden;
         }
         .head {
-          display: flex; align-items: center; gap: 8px;
-          padding: 10px 12px; border-bottom: 1px solid #1c2838; background: #080d14;
+          display: flex; align-items: center; gap: 6px;
+          padding: 10px 10px; border-bottom: 1px solid #1c2838; background: #080d14;
+          cursor: grab; user-select: none; touch-action: none;
         }
+        .head:active { cursor: grabbing; }
         .brand { font-size: 14px; font-weight: 700; }
         .brand span { color: #299dff; }
         .code {
@@ -740,18 +827,30 @@
 
     if (state.collapsed) {
       els.mount.innerHTML = "";
-      const pill = document.createElement("button");
+      const pill = document.createElement("div");
       pill.className = "pill";
+      pill.setAttribute("role", "button");
+      pill.setAttribute("tabindex", "0");
+      pill.title = "Clic para abrir chat · Arrastra para mover";
       const dot = document.createElement("span");
       dot.className = `dot ${dotClass}`;
       const label = document.createElement("span");
       label.textContent = `daftRave · ${state.roomId}`;
       pill.append(dot, label);
-      pill.onclick = () => {
+      if (state.unreadCount > 0) {
+        const badge = document.createElement("span");
+        badge.className = "unread-badge";
+        badge.textContent = state.unreadCount > 99 ? "99+" : String(state.unreadCount);
+        pill.appendChild(badge);
+      }
+      makeDraggable(pill, () => {
         state.collapsed = false;
+        state.unreadCount = 0;
+        chrome.storage.local.set({ overlayCollapsed: false }).catch(() => undefined);
         renderUI();
-      };
+      });
       els.mount.appendChild(pill);
+      applyHostPosition();
       return;
     }
 
@@ -787,7 +886,7 @@
     actions.className = "head-actions";
 
     const copyBtn = document.createElement("button");
-    copyBtn.className = "btn-icon";
+    copyBtn.className = "btn-icon no-drag";
     copyBtn.textContent = "Invitar";
     copyBtn.onclick = () => {
       navigator.clipboard
@@ -799,8 +898,22 @@
         .catch(() => undefined);
     };
 
+    const popoutBtn = document.createElement("button");
+    popoutBtn.className = "btn-icon no-drag";
+    popoutBtn.textContent = "↗";
+    popoutBtn.title = "Abrir en ventana flotante (para usar sobre otras apps)";
+    popoutBtn.onclick = () => {
+      chrome.runtime
+        .sendMessage({
+          type: "DAFTRIVE_OPEN_POPUP_CHAT",
+          roomId: state.roomId,
+          serverUrl: state.serverUrl,
+        })
+        .catch(() => undefined);
+    };
+
     const syncBtn = document.createElement("button");
-    syncBtn.className = "btn-icon";
+    syncBtn.className = "btn-icon no-drag";
     syncBtn.textContent = "Sync";
     syncBtn.title = "Sincronizar con el anfitrión";
     syncBtn.onclick = () => {
@@ -816,22 +929,24 @@
     };
 
     const minBtn = document.createElement("button");
-    minBtn.className = "btn-icon";
+    minBtn.className = "btn-icon no-drag";
     minBtn.textContent = "—";
-    minBtn.title = "Minimizar";
+    minBtn.title = "Minimizar chat";
     minBtn.onclick = () => {
       state.collapsed = true;
+      chrome.storage.local.set({ overlayCollapsed: true }).catch(() => undefined);
       renderUI();
     };
 
     const leaveBtn = document.createElement("button");
-    leaveBtn.className = "btn-icon";
+    leaveBtn.className = "btn-icon no-drag";
     leaveBtn.textContent = "✕";
-    leaveBtn.title = "Salir de la sala";
+    leaveBtn.title = "Cerrar chat";
     leaveBtn.onclick = () => disconnectRoom();
 
-    actions.append(copyBtn, syncBtn, minBtn, leaveBtn);
+    actions.append(copyBtn, popoutBtn, syncBtn, minBtn, leaveBtn);
     head.append(dot, brand, code, actions);
+    makeDraggable(head);
     panel.appendChild(head);
 
     if (state.notice) {
@@ -1123,22 +1238,63 @@
     }
   });
 
-  // Auto-join when opened via daftRave "Abrir episodio en Crunchyroll" (#daftrave=ROOMCODE).
-  async function checkHashAutoJoin() {
+  // Auto-join from #daftrave=ROOMCODE on Crunchyroll OR resume floating chat on any tab during screen share.
+  async function checkAutoJoin() {
     const match = /daftrave=([A-Fa-f0-9]{8})/.exec(window.location.hash);
-    if (!match) return;
-    const roomId = match[1].toUpperCase();
-    const stored = await chrome.storage.local.get(["displayName", "serverUrl", "activeSession"]);
-    const existingHost =
-      stored.activeSession && stored.activeSession.roomId === roomId ? stored.activeSession : null;
-    await connectRoom({
-      roomId,
-      displayName: stored.displayName || "Invitado",
-      serverUrl: stored.serverUrl || DEFAULT_SERVER_URL,
-      hostId: existingHost ? existingHost.userId : null,
-      hostCredential: existingHost ? existingHost.hostCredential : null,
-    });
+    const stored = await chrome.storage.local.get([
+      "displayName",
+      "serverUrl",
+      "activeSession",
+      "overlayPos",
+    ]);
+    if (stored.overlayPos) state.pos = stored.overlayPos;
+
+    if (match) {
+      const roomId = match[1].toUpperCase();
+      const existingHost =
+        stored.activeSession && stored.activeSession.roomId === roomId
+          ? stored.activeSession
+          : null;
+      await connectRoom({
+        roomId,
+        displayName: stored.displayName || "Invitado",
+        serverUrl: stored.serverUrl || DEFAULT_SERVER_URL,
+        hostId: existingHost ? existingHost.userId : null,
+        hostCredential: existingHost ? existingHost.hostCredential : null,
+      });
+      return;
+    }
+
+    if (
+      stored.activeSession &&
+      stored.activeSession.floatingEnabled &&
+      ROOM_ID_RE.test(stored.activeSession.roomId)
+    ) {
+      await connectRoom({
+        roomId: stored.activeSession.roomId,
+        displayName: stored.displayName || "Invitado",
+        serverUrl: stored.serverUrl || DEFAULT_SERVER_URL,
+        hostId: stored.activeSession.userId || null,
+        hostCredential: stored.activeSession.hostCredential || null,
+      });
+    }
   }
 
-  void checkHashAutoJoin();
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local") return;
+    if (changes.overlayPos && changes.overlayPos.newValue) {
+      state.pos = changes.overlayPos.newValue;
+      applyHostPosition();
+    }
+    if (changes.activeSession) {
+      const next = changes.activeSession.newValue;
+      if (!next && state.roomId) {
+        disconnectRoom();
+      } else if (next && next.floatingEnabled && next.roomId && next.roomId !== state.roomId) {
+        void checkAutoJoin();
+      }
+    }
+  });
+
+  void checkAutoJoin();
 })();
