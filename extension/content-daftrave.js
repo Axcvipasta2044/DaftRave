@@ -32,8 +32,9 @@
           serverUrl: window.location.origin,
           activeSession: {
             roomId: payload.roomId,
-            userId: null,
-            hostCredential: null,
+            userId: typeof payload.userId === "string" ? payload.userId : null,
+            hostCredential:
+              typeof payload.hostCredential === "string" ? payload.hostCredential : null,
             platform: payload.platform || "screen",
             floatingEnabled: true,
           },

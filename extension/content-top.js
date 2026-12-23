@@ -2,11 +2,13 @@
   const ROOM_ID_RE = /^[A-F0-9]{8}$/;
   const CLIENT_ID_RE = /^(?:host\.[a-f0-9]{32}\.[A-Za-z0-9_-]{43}|guest\.[a-f0-9-]{36})$/;
   const DEFAULT_SERVER_URL = "https://daftrave.vercel.app";
+  const IS_CRUNCHYROLL_HOST = /^https:\/\/(?:www\.)?crunchyroll\.com\//.test(window.location.href);
 
   const state = {
     roomId: "",
     userId: "",
     hostCredential: null,
+    platform: IS_CRUNCHYROLL_HOST ? "crunchyroll" : "screen",
     displayName: "Invitado",
     serverUrl: DEFAULT_SERVER_URL,
     connectionStatus: "disconnected",
@@ -484,11 +486,12 @@
     renderUI();
   }
 
-  async function connectRoom({ roomId, displayName, serverUrl, hostId, hostCredential }) {
+  async function connectRoom({ roomId, displayName, serverUrl, hostId, hostCredential, platform }) {
     disconnectRoom();
     if (!ROOM_ID_RE.test(roomId)) return;
 
     state.roomId = roomId;
+    state.platform = platform || (IS_CRUNCHYROLL_HOST ? "crunchyroll" : "screen");
     state.displayName = (displayName || "Invitado").trim().slice(0, 24) || "Invitado";
     state.serverUrl = (serverUrl || DEFAULT_SERVER_URL).replace(/\/+$/, "");
     state.userId = hostId || `guest.${crypto.randomUUID()}`;
@@ -863,8 +866,13 @@
     const hadFocus = shadowRoot.activeElement === prevInput;
 
     els.mount.innerHTML = "";
+    const chatOnly = !IS_CRUNCHYROLL_HOST || state.platform === "screen";
     const panel = document.createElement("div");
     panel.className = "panel";
+    if (chatOnly) {
+      panel.style.width = "300px";
+      panel.style.height = "min(440px, calc(100vh - 28px))";
+    }
 
     // Header
     const head = document.createElement("div");
@@ -944,7 +952,11 @@
     leaveBtn.title = "Cerrar chat";
     leaveBtn.onclick = () => disconnectRoom();
 
-    actions.append(copyBtn, popoutBtn, syncBtn, minBtn, leaveBtn);
+    if (chatOnly) {
+      actions.append(popoutBtn, minBtn, leaveBtn);
+    } else {
+      actions.append(copyBtn, syncBtn, minBtn, leaveBtn);
+    }
     head.append(dot, brand, code, actions);
     makeDraggable(head);
     panel.appendChild(head);
@@ -956,7 +968,7 @@
       panel.appendChild(noticeBar);
     }
 
-    if (state.pendingEpisodeUrl) {
+    if (!chatOnly && state.pendingEpisodeUrl) {
       const epBar = document.createElement("div");
       epBar.className = "banner";
       const epText = document.createElement("span");
@@ -968,8 +980,8 @@
       panel.appendChild(epBar);
     }
 
-    // Users list + transfer host
-    if (state.room && state.room.users.length > 0) {
+    // Users list + transfer host (only in Crunchyroll watch party mode)
+    if (!chatOnly && state.room && state.room.users.length > 0) {
       const usersDiv = document.createElement("div");
       usersDiv.className = "users";
       const amHost = isHost();
@@ -1276,6 +1288,7 @@
         serverUrl: stored.serverUrl || DEFAULT_SERVER_URL,
         hostId: stored.activeSession.userId || null,
         hostCredential: stored.activeSession.hostCredential || null,
+        platform: stored.activeSession.platform || "screen",
       });
     }
   }

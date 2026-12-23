@@ -4,18 +4,19 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  MessageCircle,
   MonitorUp,
   Move,
   Puzzle,
   Radio,
-  ShieldCheck,
+  Tv,
 } from "lucide-react";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Extensión v1.1 — Crunchyroll y Chat Flotante",
+  title: "Extensión daftRave v1.1 — 2 modos en 1",
   description:
-    "Descarga gratis la extensión de daftRave v1.1: sincroniza Crunchyroll y lleva el chat flotante movible y minimizable al compartir pantalla o usar otras apps.",
+    "La extensión de daftRave tiene 2 modos separados con la misma sesión: Watch Party en Crunchyroll y Solo Chat Flotante movible al compartir pantalla.",
 };
 
 export default function ExtensionPage() {
@@ -39,17 +40,34 @@ export default function ExtensionPage() {
       <section className="mx-auto max-w-4xl pb-16 pt-4 sm:pt-8">
         <div className="panel overflow-hidden p-6 sm:p-8">
           <div className="inline-flex items-center gap-2 rounded-full border border-cyan-400/35 bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-300">
-            <Puzzle size={14} /> v1.1.0 · 100% gratis · Chrome, Brave, Edge y Firefox
+            <Puzzle size={14} /> v1.1.0 · Gratis · Chrome, Brave, Edge y Firefox
           </div>
           <h1 className="mt-4 text-2xl font-semibold tracking-tight sm:text-4xl">
-            Extensión daftRave: Crunchyroll y Chat Flotante
+            Extensión daftRave
           </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted sm:text-base">
-            Una sola extensión para <strong className="text-[#dce4ef]">dos cosas</strong>: sincronizar{" "}
-            <span className="text-[#ff9a57]">Crunchyroll</span> con tu propia cuenta y llevar el{" "}
-            <strong className="text-cyan-300">chat flotante movible y minimizable</strong> en cualquier pestaña o ventana aparte cuando{" "}
-            <strong className="text-white">compartes pantalla</strong> o usas otras apps.
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted sm:text-base">
+            Una sola descarga con <strong className="text-white">2 modos separados</strong> que usan tu <strong className="text-white">misma sesión</strong>:
           </p>
+
+          <div className="mt-5 grid gap-4 md:grid-cols-2">
+            <div className="rounded-xl border border-[#F47521]/35 bg-[#16100c] p-5">
+              <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#ff9a57]">
+                <Tv size={17} /> 1. Crunchyroll Watch Party
+              </div>
+              <p className="mt-2 text-xs leading-5 text-[#d7c6bc]">
+                Solo en <strong className="text-white">crunchyroll.com</strong>. Sincroniza play, pausa, episodio, lista de usuarios, roles y chat usando la cuenta propia de cada persona.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-cyan-400/35 bg-[#08141a] p-5">
+              <div className="inline-flex items-center gap-2 text-sm font-semibold text-cyan-300">
+                <MessageCircle size={17} /> 2. Solo Chat Flotante (al transmitir)
+              </div>
+              <p className="mt-2 text-xs leading-5 text-[#b8d3df]">
+                Al <strong className="text-white">compartir pantalla</strong> y salir a otra pestaña, aparece <strong className="text-white">solo el chat</strong> con tu misma sesión (sin controles de Crunchyroll): arrastrable a cualquier parte, minimizable con globo de no leídos y botón <strong>↗</strong> para ventana aparte sobre apps.
+              </p>
+            </div>
+          </div>
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <a
@@ -63,38 +81,15 @@ export default function ExtensionPage() {
               href="/"
               className="inline-flex h-12 items-center gap-2 rounded-lg border border-[#263448] px-4 text-sm font-medium text-[#dce4ef] transition hover:border-blue/70 hover:text-white"
             >
-              Crear una sala ahora
+              Ir al inicio
             </Link>
-          </div>
-
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-[#1c2838] bg-[#080d14] p-3.5 text-xs text-[#a2afc2]">
-              <Move size={16} className="mb-2 text-cyan-300" />
-              <p className="font-semibold text-white">Movible y minimizable</p>
-              <p className="mt-1">Arrástralo a cualquier lugar y minimízalo en una burbuja con contador de no leídos.</p>
-            </div>
-            <div className="rounded-xl border border-[#1c2838] bg-[#080d14] p-3.5 text-xs text-[#a2afc2]">
-              <MonitorUp size={16} className="mb-2 text-blue-bright" />
-              <p className="font-semibold text-white">Chat al compartir pantalla</p>
-              <p className="mt-1">Al salir de la sala mientras compartes, el chat aparece en tus demás pestañas.</p>
-            </div>
-            <div className="rounded-xl border border-[#1c2838] bg-[#080d14] p-3.5 text-xs text-[#a2afc2]">
-              <ExternalLink size={16} className="mb-2 text-emerald-400" />
-              <p className="font-semibold text-white">Ventana para apps</p>
-              <p className="mt-1">Botón ↗ para abrir una mini ventana independiente junto a cualquier app de PC.</p>
-            </div>
-            <div className="rounded-xl border border-[#1c2838] bg-[#080d14] p-3.5 text-xs text-[#a2afc2]">
-              <ShieldCheck size={16} className="mb-2 text-[#F47521]" />
-              <p className="font-semibold text-white">Crunchyroll oficial</p>
-              <p className="mt-1">Sincroniza play, pausa y episodio usando cada quien su propia cuenta.</p>
-            </div>
           </div>
         </div>
 
         <div className="mt-6 grid gap-5 md:grid-cols-2">
           <article className="panel p-5 sm:p-6">
             <h2 className="text-base font-semibold text-white">
-              Instalar / actualizar en Chrome, Brave o Edge (PC)
+              Instalar / actualizar en Brave, Chrome o Edge
             </h2>
             <ol className="mt-4 space-y-3 text-sm text-[#cbd6e5]">
               <li className="flex gap-2.5">
@@ -102,7 +97,7 @@ export default function ExtensionPage() {
                   1
                 </span>
                 <span>
-                  Descarga <code className="rounded bg-white/5 px-1.5 py-0.5 text-xs">daftrave-extension.zip</code> y descomprímelo en una carpeta permanente (si ya tenías la v1.0, reemplázala).
+                  Descarga y descomprime <code className="rounded bg-white/5 px-1.5 py-0.5 text-xs">daftrave-extension.zip</code>.
                 </span>
               </li>
               <li className="flex gap-2.5">
@@ -110,62 +105,46 @@ export default function ExtensionPage() {
                   2
                 </span>
                 <span>
-                  Abre <code className="rounded bg-white/5 px-1.5 py-0.5 text-xs">brave://extensions</code> (o <code className="rounded bg-white/5 px-1.5 py-0.5 text-xs">chrome://extensions</code> / <code className="rounded bg-white/5 px-1.5 py-0.5 text-xs">edge://extensions</code>).
+                  Abre <code className="rounded bg-white/5 px-1.5 py-0.5 text-xs">brave://extensions</code> (o <code className="rounded bg-white/5 px-1.5 py-0.5 text-xs">chrome://extensions</code>).
                 </span>
               </li>
               <li className="flex gap-2.5">
                 <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-blue/20 text-xs font-bold text-blue-bright">
                   3
                 </span>
-                <span>Activa <strong>Modo de desarrollador</strong> (arriba a la derecha).</span>
+                <span>Activa <strong>Modo de desarrollador</strong> y pulsa <strong>Cargar descomprimida</strong>.</span>
               </li>
               <li className="flex gap-2.5">
                 <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-blue/20 text-xs font-bold text-blue-bright">
                   4
                 </span>
-                <span>
-                  Pulsa <strong>Cargar descomprimida</strong> y elige la carpeta (verifica que diga <strong>v1.1.0</strong>).
-                </span>
+                <span>Verifica que diga versión <strong>1.1.0</strong>.</span>
               </li>
             </ol>
           </article>
 
           <article className="panel p-5 sm:p-6">
             <h2 className="text-base font-semibold text-white">
-              Cómo usarla al compartir pantalla o Crunchyroll
+              Controles del chat flotante
             </h2>
-            <ol className="mt-4 space-y-3 text-sm text-[#cbd6e5]">
+            <ul className="mt-4 space-y-3 text-sm text-[#cbd6e5]">
               <li className="flex gap-2.5">
-                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-cyan-400/20 text-xs font-bold text-cyan-300">
-                  1
-                </span>
-                <span>
-                  <strong>Compartir pantalla:</strong> inicia la transmisión en <Link href="/" className="text-blue-bright underline">daftRave</Link>. Al cambiar de pestaña verás el chat flotante listo para mover, minimizar o abrir en ventana aparte (<strong>↗</strong>).
-                </span>
+                <Move size={17} className="mt-0.5 shrink-0 text-cyan-300" />
+                <span><strong>Mover:</strong> arrastra la barra superior o la burbuja minimizada a cualquier esquina.</span>
               </li>
               <li className="flex gap-2.5">
-                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-cyan-400/20 text-xs font-bold text-cyan-300">
-                  2
-                </span>
-                <span>
-                  <strong>Otras apps de PC:</strong> abre el ícono de la extensión y pulsa <strong>Ventana flotante (para apps)</strong>.
-                </span>
+                <MonitorUp size={17} className="mt-0.5 shrink-0 text-blue-bright" />
+                <span><strong>Minimizar / abrir:</strong> pulsa <strong>—</strong> para convertirlo en burbuja y clic para volver a abrirlo.</span>
               </li>
               <li className="flex gap-2.5">
-                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#F47521]/20 text-xs font-bold text-[#ff9a57]">
-                  3
-                </span>
-                <span>
-                  <strong>Crunchyroll:</strong> abre el episodio en <code className="rounded bg-white/5 px-1.5 py-0.5 text-xs">crunchyroll.com</code>, pulsa la extensión y crea la sala o únete con el código.
-                </span>
+                <ExternalLink size={17} className="mt-0.5 shrink-0 text-emerald-400" />
+                <span><strong>Usar otras apps:</strong> pulsa <strong>↗</strong> para sacar el chat a una ventana aparte.</span>
               </li>
               <li className="flex gap-2.5">
-                <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-400" />
-                <span>
-                  En <strong>Firefox PC</strong>: abre <code className="rounded bg-white/5 px-1.5 py-0.5 text-xs">about:debugging#/runtime/this-firefox</code> → <strong>Cargar complemento temporal</strong> → <code className="rounded bg-white/5 px-1.5 py-0.5 text-xs">manifest.json</code>.
-                </span>
+                <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-[#F47521]" />
+                <span><strong>Misma sesión:</strong> envía y lee mensajes como tú mismo sin duplicarte.</span>
               </li>
-            </ol>
+            </ul>
           </article>
         </div>
       </section>
