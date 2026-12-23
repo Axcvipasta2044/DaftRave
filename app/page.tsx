@@ -513,7 +513,7 @@ export default function HomePage() {
       <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-[#172231] py-5 text-xs text-[#65748a]">
         <span>daftRave · Hecho para ver juntos</span>
         <Link href="/extension" className="text-[#9cb1ca] hover:text-white">
-          Descargar extensión gratuita para Crunchyroll →
+          Descargar extensión v1.1 (Crunchyroll y chat flotante) →
         </Link>
       </footer>
     </main>
