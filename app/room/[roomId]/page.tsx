@@ -32,7 +32,14 @@ export default function RoomPage() {
   const [nameInput, setNameInput] = useState("");
   const [nameError, setNameError] = useState("");
   const [chatFocused, setChatFocused] = useState(false);
+  const [backExitHint, setBackExitHint] = useState(false);
   const liveTimeRef = useRef<(() => number | null) | null>(null);
+  const chatFocusedRef = useRef(false);
+  const keyboardOpenRef = useRef(false);
+  const exitArmedRef = useRef(false);
+  const exitingRef = useRef(false);
+  const backTimerRef = useRef<number | null>(null);
+  const leaveRef = useRef<() => void>(() => undefined);
 
   const handleKeyboardDismissed = useCallback(() => {
     setChatFocused(false);
@@ -176,11 +183,78 @@ export default function RoomPage() {
   }
 
   function leave() {
+    exitingRef.current = true;
+    setBackExitHint(false);
+    if (backTimerRef.current !== null) {
+      window.clearTimeout(backTimerRef.current);
+      backTimerRef.current = null;
+    }
     window.postMessage({ type: "DAFTRIVE_CLEAR_SESSION" }, "*");
     screenShare.stopSharing(true);
     leaveRoom();
     router.push("/");
   }
+
+  chatFocusedRef.current = chatFocused;
+  keyboardOpenRef.current = keyboardOpen;
+  leaveRef.current = leave;
+
+  // Mobile/Android Back guard (YT Live style):
+  // 1st Back closes keyboard/chat focus keeping video + chat together.
+  // Next Back shows a confirmation toast; pressing Back twice within 2.5s leaves the room.
+  useEffect(() => {
+    if (!validRoomId || !room?.roomId || typeof window === "undefined") return;
+
+    const guardState = { daftraveRoomGuard: room.roomId };
+    if (window.history.state?.daftraveRoomGuard !== room.roomId) {
+      window.history.pushState(guardState, "", window.location.href);
+    }
+
+    const handlePopState = () => {
+      if (exitingRef.current) return;
+
+      if (keyboardOpenRef.current || chatFocusedRef.current) {
+        exitArmedRef.current = false;
+        setBackExitHint(false);
+        handleKeyboardDismissed();
+        window.history.pushState(guardState, "", window.location.href);
+        return;
+      }
+
+      if (exitArmedRef.current) {
+        if (backTimerRef.current !== null) {
+          window.clearTimeout(backTimerRef.current);
+          backTimerRef.current = null;
+        }
+        exitArmedRef.current = false;
+        setBackExitHint(false);
+        leaveRef.current();
+        return;
+      }
+
+      exitArmedRef.current = true;
+      setBackExitHint(true);
+      window.history.pushState(guardState, "", window.location.href);
+
+      if (backTimerRef.current !== null) {
+        window.clearTimeout(backTimerRef.current);
+      }
+      backTimerRef.current = window.setTimeout(() => {
+        exitArmedRef.current = false;
+        setBackExitHint(false);
+        backTimerRef.current = null;
+      }, 2500);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+      if (backTimerRef.current !== null) {
+        window.clearTimeout(backTimerRef.current);
+        backTimerRef.current = null;
+      }
+    };
+  }, [validRoomId, room?.roomId, handleKeyboardDismissed]);
 
   if (!validRoomId) {
     return (
@@ -608,6 +682,17 @@ export default function RoomPage() {
           />
         </div>
       </div>
+      {backExitHint && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex justify-center px-4"
+        >
+          <span className="rounded-full border border-[#263448] bg-[#0b1018]/95 px-4 py-2 text-xs font-medium text-white shadow-lg">
+            Presiona atrás otra vez para salir de la sala
+          </span>
+        </div>
+      )}
     </main>
   );
 }
