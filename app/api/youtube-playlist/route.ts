@@ -4,51 +4,180 @@ const PLAYLIST_ID_PATTERN = /^[a-zA-Z0-9_-]{10,64}$/;
 const VIDEO_ID_PATTERN = /^[a-zA-Z0-9_-]{11}$/;
 const MAX_PLAYLIST_VIDEOS = 50;
 
+const YT_HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+  "Accept-Language": "es-419,es;q=0.9,en;q=0.8",
+  Cookie: "CONSENT=YES+1; SOCS=CAI",
+};
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function extractVideoIdsFromHtml(html: string): string[] {
-  const ids: string[] = [];
-  const seen = new Set<string>();
+function collectVideoIds(node: unknown, out: string[], seen: Set<string>, depth = 0): void {
+  if (!node || typeof node !== "object" || depth > 24 || out.length >= MAX_PLAYLIST_VIDEOS) return;
 
-  // Match playlistVideoRenderer entries first for accurate order and no sidebar noise.
-  const rendererRegex = /"playlistVideoRenderer"\s*:\s*\{[^}]*?"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"/g;
-  let match: RegExpExecArray | null;
-  while ((match = rendererRegex.exec(html)) !== null) {
-    const id = match[1];
-    if (VIDEO_ID_PATTERN.test(id) && !seen.has(id)) {
-      seen.add(id);
-      ids.push(id);
-      if (ids.length >= MAX_PLAYLIST_VIDEOS) return ids;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectVideoIds(item, out, seen, depth + 1);
+      if (out.length >= MAX_PLAYLIST_VIDEOS) return;
     }
+    return;
   }
 
-  // Fallback for watch?v=...&list=... or alternate YouTube payload shapes.
-  if (ids.length === 0) {
-    const fallbackRegex = /"playlistPanelVideoRenderer"\s*:\s*\{[^}]*?"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"/g;
-    while ((match = fallbackRegex.exec(html)) !== null) {
-      const id = match[1];
-      if (VIDEO_ID_PATTERN.test(id) && !seen.has(id)) {
-        seen.add(id);
-        ids.push(id);
-        if (ids.length >= MAX_PLAYLIST_VIDEOS) return ids;
-      }
+  const record = node as Record<string, unknown>;
+  const renderer = (record.playlistVideoRenderer ?? record.playlistPanelVideoRenderer) as
+    | { videoId?: unknown }
+    | undefined;
+  if (renderer && typeof renderer.videoId === "string" && VIDEO_ID_PATTERN.test(renderer.videoId)) {
+    if (!seen.has(renderer.videoId)) {
+      seen.add(renderer.videoId);
+      out.push(renderer.videoId);
+      if (out.length >= MAX_PLAYLIST_VIDEOS) return;
     }
+    return;
   }
 
-  return ids;
+  for (const value of Object.values(record)) {
+    if (value && typeof value === "object") {
+      collectVideoIds(value, out, seen, depth + 1);
+      if (out.length >= MAX_PLAYLIST_VIDEOS) return;
+    }
+  }
 }
 
-function extractTitleFromHtml(html: string): string | null {
-  const match = /<meta\s+property="og:title"\s+content="([^"]{1,120})"/i.exec(html);
-  if (!match) return null;
-  return match[1]
+function decodeHtml(value: string): string {
+  return value
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .trim();
+}
+
+async function fetchViaInnertube(
+  listId: string,
+  signal: AbortSignal,
+): Promise<{ videoIds: string[]; title: string | null }> {
+  const response = await fetch("https://www.youtube.com/youtubei/v1/browse?prettyPrint=false", {
+    method: "POST",
+    headers: {
+      ...YT_HEADERS,
+      "Content-Type": "application/json",
+      Origin: "https://www.youtube.com",
+      Referer: `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`,
+    },
+    body: JSON.stringify({
+      context: {
+        client: {
+          clientName: "WEB",
+          clientVersion: "2.20240726.00.00",
+          hl: "es-419",
+          gl: "US",
+        },
+      },
+      browseId: listId.startsWith("VL") ? listId : `VL${listId}`,
+    }),
+    cache: "no-store",
+    signal,
+  });
+
+  if (!response.ok) return { videoIds: [], title: null };
+  const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!data) return { videoIds: [], title: null };
+
+  const videoIds: string[] = [];
+  collectVideoIds(data, videoIds, new Set<string>());
+
+  const metadata = data.metadata as
+    | { playlistMetadataRenderer?: { title?: string } }
+    | undefined;
+  const title =
+    typeof metadata?.playlistMetadataRenderer?.title === "string"
+      ? metadata.playlistMetadataRenderer.title.trim()
+      : null;
+
+  return { videoIds, title };
+}
+
+async function fetchViaHtml(
+  listId: string,
+  signal: AbortSignal,
+): Promise<{ videoIds: string[]; title: string | null }> {
+  const response = await fetch(
+    `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`,
+    {
+      headers: YT_HEADERS,
+      cache: "no-store",
+      signal,
+    },
+  );
+
+  if (!response.ok) return { videoIds: [], title: null };
+  const html = await response.text();
+  const videoIds: string[] = [];
+  const seen = new Set<string>();
+
+  const initMatch = /var\s+ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/.exec(html);
+  if (initMatch) {
+    try {
+      const parsed = JSON.parse(initMatch[1]) as unknown;
+      collectVideoIds(parsed, videoIds, seen);
+    } catch {
+      // fall through to regex
+    }
+  }
+
+  if (videoIds.length === 0) {
+    const regex = /"playlist(?:Panel)?VideoRenderer"\s*:\s*\{[\s\S]{0,600}?"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"/g;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(html)) !== null) {
+      const id = match[1];
+      if (VIDEO_ID_PATTERN.test(id) && !seen.has(id)) {
+        seen.add(id);
+        videoIds.push(id);
+        if (videoIds.length >= MAX_PLAYLIST_VIDEOS) break;
+      }
+    }
+  }
+
+  const titleMatch = /<meta\s+property="og:title"\s+content="([^"]{1,120})"/i.exec(html);
+  const title = titleMatch ? decodeHtml(titleMatch[1]) : null;
+  return { videoIds, title };
+}
+
+async function fetchViaRss(
+  listId: string,
+  signal: AbortSignal,
+): Promise<{ videoIds: string[]; title: string | null }> {
+  const response = await fetch(
+    `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(listId)}`,
+    {
+      headers: { "User-Agent": YT_HEADERS["User-Agent"] },
+      cache: "no-store",
+      signal,
+    },
+  );
+
+  if (!response.ok) return { videoIds: [], title: null };
+  const xml = await response.text();
+  const videoIds: string[] = [];
+  const seen = new Set<string>();
+  const regex = /<yt:videoId>([a-zA-Z0-9_-]{11})<\/yt:videoId>/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(xml)) !== null) {
+    const id = match[1];
+    if (VIDEO_ID_PATTERN.test(id) && !seen.has(id)) {
+      seen.add(id);
+      videoIds.push(id);
+      if (videoIds.length >= MAX_PLAYLIST_VIDEOS) break;
+    }
+  }
+
+  const titleMatch = /<feed[\s\S]*?<title>([^<]{1,120})<\/title>/i.exec(xml);
+  const title = titleMatch ? decodeHtml(titleMatch[1]) : null;
+  return { videoIds, title };
 }
 
 export async function GET(request: NextRequest) {
@@ -60,38 +189,46 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  if (/^(?:RD|LL|WL)/i.test(listId)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Las listas automáticas (Mix/RD), «Me gusta» o «Ver más tarde» son privadas. Crea o pega una playlist pública o no listada.",
+      },
+      { status: 400 },
+    );
+  }
+
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const timeout = setTimeout(() => controller.abort(), 12000);
 
   try {
-    const response = await fetch(
-      `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`,
-      {
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-          "Accept-Language": "es-419,es;q=0.9,en;q=0.8",
-        },
-        cache: "no-store",
-        signal: controller.signal,
-      },
-    );
+    let result = await fetchViaInnertube(listId, controller.signal).catch(() => ({
+      videoIds: [] as string[],
+      title: null as string | null,
+    }));
 
-    if (!response.ok) {
-      return NextResponse.json(
-        { ok: false, error: "No se pudo leer esa playlist de YouTube." },
-        { status: 502 },
-      );
+    if (result.videoIds.length === 0) {
+      result = await fetchViaHtml(listId, controller.signal).catch(() => ({
+        videoIds: [] as string[],
+        title: null as string | null,
+      }));
     }
 
-    const html = await response.text();
-    const videoIds = extractVideoIdsFromHtml(html);
+    if (result.videoIds.length === 0) {
+      result = await fetchViaRss(listId, controller.signal).catch(() => ({
+        videoIds: [] as string[],
+        title: null as string | null,
+      }));
+    }
 
-    if (videoIds.length === 0) {
+    if (result.videoIds.length === 0) {
       return NextResponse.json(
         {
           ok: false,
-          error: "No encontré videos en esa playlist. Verifica que sea pública o no listada.",
+          error:
+            "No encontré videos en esa playlist. Asegúrate de que esté configurada como Pública o No listada (no Privada ni Mix).",
         },
         { status: 404 },
       );
@@ -100,8 +237,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       ok: true,
       playlistId: listId,
-      title: extractTitleFromHtml(html),
-      videoIds,
+      title: result.title,
+      videoIds: result.videoIds,
     });
   } catch (error) {
     const aborted = error instanceof Error && error.name === "AbortError";
