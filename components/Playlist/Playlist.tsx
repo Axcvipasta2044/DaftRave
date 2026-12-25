@@ -38,7 +38,7 @@ export function Playlist({
     }
 
     const found = new Set<string>();
-    const playlistIds: string[] = [];
+    const playlistRequests: Array<{ playlistId: string; videoId: string | null }> = [];
     const seenPlaylists = new Set<string>();
     let invalidCount = 0;
 
@@ -48,7 +48,7 @@ export function Playlist({
 
       if (playlistId && !seenPlaylists.has(playlistId)) {
         seenPlaylists.add(playlistId);
-        playlistIds.push(playlistId);
+        playlistRequests.push({ playlistId, videoId });
       } else if (videoId) {
         found.add(videoId);
       } else if (!playlistId) {
@@ -60,15 +60,16 @@ export function Playlist({
     let lastPlaylistError = "";
     let loadedPlaylistTitle: string | null = null;
 
-    if (playlistIds.length > 0) {
+    if (playlistRequests.length > 0) {
       setLoadingPlaylist(true);
       setFeedback({ kind: "success", message: "Cargando playlist de YouTube…" });
       try {
-        for (const playlistId of playlistIds) {
-          const response = await fetch(
-            `/api/youtube-playlist?list=${encodeURIComponent(playlistId)}`,
-            { cache: "no-store" },
-          );
+        for (const req of playlistRequests) {
+          const params = new URLSearchParams({ list: req.playlistId });
+          if (req.videoId) params.set("v", req.videoId);
+          const response = await fetch(`/api/youtube-playlist?${params.toString()}`, {
+            cache: "no-store",
+          });
           const data = (await response.json().catch(() => null)) as
             | { ok?: boolean; title?: string | null; videoIds?: string[]; error?: string }
             | null;

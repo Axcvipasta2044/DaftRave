@@ -180,8 +180,56 @@ async function fetchViaRss(
   return { videoIds, title };
 }
 
+async function fetchMixViaNext(
+  listId: string,
+  videoId: string | null,
+  signal: AbortSignal,
+): Promise<{ videoIds: string[]; title: string | null }> {
+  const seedVideoId =
+    videoId && VIDEO_ID_PATTERN.test(videoId)
+      ? videoId
+      : listId.startsWith("RD") && VIDEO_ID_PATTERN.test(listId.slice(2, 13))
+        ? listId.slice(2, 13)
+        : null;
+
+  const response = await fetch("https://www.youtube.com/youtubei/v1/next?prettyPrint=false", {
+    method: "POST",
+    headers: {
+      ...YT_HEADERS,
+      "Content-Type": "application/json",
+      Origin: "https://www.youtube.com",
+      Referer: seedVideoId
+        ? `https://www.youtube.com/watch?v=${seedVideoId}&list=${encodeURIComponent(listId)}`
+        : `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`,
+    },
+    body: JSON.stringify({
+      context: {
+        client: {
+          clientName: "WEB",
+          clientVersion: "2.20240726.00.00",
+          hl: "es-419",
+          gl: "US",
+        },
+      },
+      playlistId: listId,
+      ...(seedVideoId ? { videoId: seedVideoId } : {}),
+    }),
+    cache: "no-store",
+    signal,
+  });
+
+  if (!response.ok) return { videoIds: [], title: null };
+  const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!data) return { videoIds: [], title: null };
+
+  const videoIds: string[] = [];
+  collectVideoIds(data, videoIds, new Set<string>());
+  return { videoIds, title: "Mix de YouTube" };
+}
+
 export async function GET(request: NextRequest) {
   const listId = (request.nextUrl.searchParams.get("list") ?? "").trim();
+  const videoId = request.nextUrl.searchParams.get("v")?.trim() ?? null;
   if (!PLAYLIST_ID_PATTERN.test(listId)) {
     return NextResponse.json(
       { ok: false, error: "El enlace de la playlist no es válido." },
@@ -189,12 +237,12 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  if (/^(?:RD|LL|WL)/i.test(listId)) {
+  if (/^(?:LL|WL)$/i.test(listId) || /^(?:LL|WL)/i.test(listId)) {
     return NextResponse.json(
       {
         ok: false,
         error:
-          "Las listas automáticas (Mix/RD), «Me gusta» o «Ver más tarde» son privadas. Crea o pega una playlist pública o no listada.",
+          "«Me gusta» y «Ver más tarde» son listas privadas de tu cuenta. Usa una playlist pública, no listada o un Mix.",
       },
       { status: 400 },
     );
@@ -204,10 +252,24 @@ export async function GET(request: NextRequest) {
   const timeout = setTimeout(() => controller.abort(), 12000);
 
   try {
-    let result = await fetchViaInnertube(listId, controller.signal).catch(() => ({
-      videoIds: [] as string[],
-      title: null as string | null,
-    }));
+    let result: { videoIds: string[]; title: string | null } = {
+      videoIds: [],
+      title: null,
+    };
+
+    if (/^RD/i.test(listId)) {
+      result = await fetchMixViaNext(listId, videoId, controller.signal).catch(() => ({
+        videoIds: [] as string[],
+        title: null as string | null,
+      }));
+    }
+
+    if (result.videoIds.length === 0) {
+      result = await fetchViaInnertube(listId, controller.signal).catch(() => ({
+        videoIds: [] as string[],
+        title: null as string | null,
+      }));
+    }
 
     if (result.videoIds.length === 0) {
       result = await fetchViaHtml(listId, controller.signal).catch(() => ({
@@ -228,7 +290,7 @@ export async function GET(request: NextRequest) {
         {
           ok: false,
           error:
-            "No encontré videos en esa playlist. Asegúrate de que esté configurada como Pública o No listada (no Privada ni Mix).",
+            "No encontré videos en esa playlist. Asegúrate de que esté configurada como Pública o No listada.",
         },
         { status: 404 },
       );
