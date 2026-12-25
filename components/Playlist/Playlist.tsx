@@ -1,8 +1,8 @@
 "use client";
 
-import { ChevronDown, ChevronUp, ListVideo, Play, Plus, Trash2, Youtube } from "lucide-react";
+import { ChevronDown, ChevronUp, ListVideo, Loader2, Play, Plus, Trash2, Youtube } from "lucide-react";
 import { FormEvent, useState } from "react";
-import { extractYouTubeId } from "@/lib/youtube";
+import { extractYouTubeId, extractYouTubePlaylistId } from "@/lib/youtube";
 
 interface PlaylistProps {
   videos: string[];
@@ -24,22 +24,77 @@ export function Playlist({
   onRemove,
 }: PlaylistProps) {
   const [links, setLinks] = useState("");
+  const [loadingPlaylist, setLoadingPlaylist] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "error" | "success"; message: string } | null>(null);
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
+    if (loadingPlaylist) return;
+
     const entries = links.split(/[\n,]+/).map((entry) => entry.trim()).filter(Boolean);
     if (entries.length === 0) {
-      setFeedback({ kind: "error", message: "Pega uno o varios enlaces de YouTube." });
+      setFeedback({ kind: "error", message: "Pega un enlace de video o playlist de YouTube." });
       return;
     }
 
     const found = new Set<string>();
+    const playlistIds: string[] = [];
+    const seenPlaylists = new Set<string>();
     let invalidCount = 0;
+
+    for (const entry of entries) {
+      const playlistId = extractYouTubePlaylistId(entry);
+      const videoId = extractYouTubeId(entry);
+
+      if (playlistId && !seenPlaylists.has(playlistId)) {
+        seenPlaylists.add(playlistId);
+        playlistIds.push(playlistId);
+      } else if (videoId) {
+        found.add(videoId);
+      } else if (!playlistId) {
+        invalidCount += 1;
+      }
+    }
+
+    let playlistErrors = 0;
+    let lastPlaylistError = "";
+    let loadedPlaylistTitle: string | null = null;
+
+    if (playlistIds.length > 0) {
+      setLoadingPlaylist(true);
+      setFeedback({ kind: "success", message: "Cargando playlist de YouTube…" });
+      try {
+        for (const playlistId of playlistIds) {
+          const response = await fetch(
+            `/api/youtube-playlist?list=${encodeURIComponent(playlistId)}`,
+            { cache: "no-store" },
+          );
+          const data = (await response.json().catch(() => null)) as
+            | { ok?: boolean; title?: string | null; videoIds?: string[]; error?: string }
+            | null;
+
+          if (!response.ok || !data?.ok || !Array.isArray(data.videoIds) || data.videoIds.length === 0) {
+            playlistErrors += 1;
+            lastPlaylistError =
+              data?.error || "No se pudo cargar la playlist (verifica que sea pública).";
+            continue;
+          }
+
+          if (!loadedPlaylistTitle && data.title) loadedPlaylistTitle = data.title;
+          for (const id of data.videoIds) found.add(id);
+        }
+      } catch {
+        playlistErrors += 1;
+        lastPlaylistError = "Error de conexión al cargar la playlist.";
+      } finally {
+        setLoadingPlaylist(false);
+      }
+    }
+
+    // If a watch?v=...&list=... link failed as playlist (e.g. private/auto mix), still add the single video.
     for (const entry of entries) {
       const videoId = extractYouTubeId(entry);
-      if (videoId) found.add(videoId);
-      else invalidCount += 1;
+      if (videoId && playlistErrors > 0) found.add(videoId);
     }
 
     const existing = new Set([...videos, ...(currentVideoId ? [currentVideoId] : [])]);
@@ -47,17 +102,25 @@ export function Playlist({
     newVideoIds.forEach(onAdd);
     setLinks("");
 
-    if (newVideoIds.length === 0 && invalidCount > 0) {
+    if (newVideoIds.length === 0 && (invalidCount > 0 || playlistErrors > 0)) {
       setFeedback({
         kind: "error",
-        message: `No reconocí ${invalidCount === 1 ? "ese enlace" : `esos ${invalidCount} enlaces`}. Prueba con un enlace de video de YouTube.`,
+        message:
+          lastPlaylistError ||
+          `No reconocí ${invalidCount === 1 ? "ese enlace" : `esos ${invalidCount} enlaces`}. Prueba con un enlace de video o playlist de YouTube.`,
       });
       return;
     }
 
     const messages = [];
     if (newVideoIds.length > 0) {
-      messages.push(`${newVideoIds.length} ${newVideoIds.length === 1 ? "video añadido" : "videos añadidos"} a la cola.`);
+      const suffix = loadedPlaylistTitle ? ` de «${loadedPlaylistTitle}»` : "";
+      messages.push(
+        `${newVideoIds.length} ${newVideoIds.length === 1 ? "video añadido" : "videos añadidos"}${suffix} a la cola.`,
+      );
+    }
+    if (playlistErrors > 0) {
+      messages.push(lastPlaylistError);
     }
     if (invalidCount > 0) {
       messages.push(`${invalidCount} ${invalidCount === 1 ? "enlace ignorado" : "enlaces ignorados"} por formato no válido.`);
@@ -66,7 +129,7 @@ export function Playlist({
       messages.push("Esos videos ya estaban en la cola o reproduciéndose.");
     }
     setFeedback({
-      kind: invalidCount > 0 && newVideoIds.length === 0 ? "error" : "success",
+      kind: (invalidCount > 0 || playlistErrors > 0) && newVideoIds.length === 0 ? "error" : "success",
       message: messages.join(" "),
     });
   }
@@ -85,15 +148,17 @@ export function Playlist({
           value={links}
           onChange={(event) => setLinks(event.target.value)}
           rows={2}
-          placeholder="Pega uno o varios enlaces (uno por línea)"
-          aria-label="Enlace de YouTube"
-          className="min-h-10 min-w-0 flex-1 resize-y rounded-lg border border-[#263448] bg-[#080d14] px-3 py-2.5 text-base text-white outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
+          placeholder="Pega enlaces de video o playlist de YouTube"
+          aria-label="Enlace de YouTube o playlist"
+          disabled={loadingPlaylist}
+          className="min-h-10 min-w-0 flex-1 resize-y rounded-lg border border-[#263448] bg-[#080d14] px-3 py-2.5 text-base text-white outline-none placeholder:text-[#65748a] focus:border-blue/70 disabled:opacity-60 sm:text-sm"
         />
         <button
-          aria-label="Añadir videos a la cola"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[#263448] text-blue-bright transition hover:border-blue hover:bg-blue/10"
+          aria-label="Añadir videos o playlist a la cola"
+          disabled={loadingPlaylist}
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[#263448] text-blue-bright transition hover:border-blue hover:bg-blue/10 disabled:opacity-60"
         >
-          <Plus size={18} />
+          {loadingPlaylist ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />}
         </button>
       </form>
       {feedback && (

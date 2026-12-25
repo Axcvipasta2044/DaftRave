@@ -1,4 +1,5 @@
 const VIDEO_ID_PATTERN = /^[a-zA-Z0-9_-]{11}$/;
+const PLAYLIST_ID_PATTERN = /^[a-zA-Z0-9_-]{10,64}$/;
 const YOUTUBE_HOSTS = new Set([
   "youtu.be",
   "www.youtu.be",
@@ -33,6 +34,24 @@ export function extractYouTubeId(input: string): string | null {
       }
     }
     return id && VIDEO_ID_PATTERN.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export function extractYouTubePlaylistId(input: string): string | null {
+  const trimmed = input.trim().replace(/^<|>$/g, "").replace(/[),.;\]}]+$/, "");
+  if (!trimmed) return null;
+
+  try {
+    const withProtocol = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+    const url = new URL(withProtocol);
+    if (!YOUTUBE_HOSTS.has(url.hostname.toLowerCase())) return null;
+
+    const listId = url.searchParams.get("list");
+    return listId && PLAYLIST_ID_PATTERN.test(listId) ? listId : null;
   } catch {
     return null;
   }
