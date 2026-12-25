@@ -1689,7 +1689,48 @@ export function useRoom(
                 data: {},
               });
               if (member.clientId === current?.hostId && sessionUserId !== current.hostId) {
-                setNotice(HOST_DISCONNECTED_NOTICE);
+                const orderedNextHost =
+                  current.users.find(
+                    (user) => user.id !== member.clientId && presenceUsersRef.current.has(user.id),
+                  ) ?? [...presenceUsersRef.current.values()][0];
+
+                if (orderedNextHost) {
+                  const nextHostId = orderedNextHost.id;
+                  const nextSubAdmins = normalizeSubAdmins(current.subAdminIds, nextHostId);
+                  for (const [id, present] of presenceUsersRef.current.entries()) {
+                    presenceUsersRef.current.set(id, {
+                      ...present,
+                      isHost: id === nextHostId,
+                      isSubAdmin: id !== nextHostId && nextSubAdmins.includes(id),
+                    });
+                  }
+                  const nextUsers = current.users
+                    .filter((user) => user.id !== member.clientId)
+                    .map((user) => ({
+                      ...user,
+                      isHost: user.id === nextHostId,
+                      isSubAdmin: user.id !== nextHostId && nextSubAdmins.includes(user.id),
+                    }));
+                  updateRoom({
+                    ...current,
+                    hostId: nextHostId,
+                    subAdminIds: nextSubAdmins,
+                    users: nextUsers,
+                  });
+                  setNotice(
+                    nextHostId === sessionUserId
+                      ? "Ahora eres Admin porque el Admin salió de la sala."
+                      : `${orderedNextHost.name} ahora es Admin porque ${leavingName} salió de la sala.`,
+                  );
+                  if (presenceInitialized) {
+                    appendSystemMessage(
+                      `${orderedNextHost.name} ahora es Admin porque ${leavingName} salió de la sala`,
+                      `auto-host:${member.clientId}:${nextHostId}`,
+                    );
+                  }
+                } else {
+                  setNotice(HOST_DISCONNECTED_NOTICE);
+                }
               }
               updatePresenceUsers();
               if (member.clientId !== sessionUserId && presenceInitialized) {
