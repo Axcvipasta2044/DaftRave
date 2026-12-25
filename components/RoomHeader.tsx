@@ -36,8 +36,9 @@ export function RoomHeader({
 
   async function copyInvite() {
     const inviteUrl = `${window.location.origin}/room/${roomId}`;
+    const inviteMessage = `¡Te invito a la sala «${roomName}» en daftRave! 🎉\nCódigo: ${roomId}\n${inviteUrl}`;
     try {
-      await navigator.clipboard.writeText(inviteUrl);
+      await navigator.clipboard.writeText(inviteMessage);
       setCopied(true);
       setCopyError(false);
       window.setTimeout(() => setCopied(false), 1800);
