@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertCircle, ArrowRight, Loader2, MonitorOff, MonitorUp, Radio, RefreshCw } from "lucide-react";
+import { AlertCircle, ArrowRight, Loader2, MonitorOff, MonitorUp, Radio, RefreshCw, X } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ChatPanel } from "@/components/Chat/ChatPanel";
@@ -32,9 +32,11 @@ export default function RoomPage() {
   const [nameInput, setNameInput] = useState("");
   const [nameError, setNameError] = useState("");
   const [chatFocused, setChatFocused] = useState(false);
+  const [mobileChatMode, setMobileChatMode] = useState(false);
   const [backExitHint, setBackExitHint] = useState(false);
   const liveTimeRef = useRef<(() => number | null) | null>(null);
   const chatFocusedRef = useRef(false);
+  const mobileChatModeRef = useRef(false);
   const keyboardOpenRef = useRef(false);
   const exitArmedRef = useRef(false);
   const exitingRef = useRef(false);
@@ -195,13 +197,27 @@ export default function RoomPage() {
     router.push("/");
   }
 
+  const handleChatFocusChange = useCallback((focused: boolean) => {
+    setChatFocused(focused);
+    if (focused && typeof window !== "undefined" && window.innerWidth < 1024) {
+      setMobileChatMode(true);
+    }
+  }, []);
+
+  const exitMobileChatMode = useCallback(() => {
+    setMobileChatMode(false);
+    handleKeyboardDismissed();
+  }, [handleKeyboardDismissed]);
+
   chatFocusedRef.current = chatFocused;
+  mobileChatModeRef.current = mobileChatMode;
   keyboardOpenRef.current = keyboardOpen;
   leaveRef.current = leave;
 
   // Mobile/Android Back guard (YT Live style):
-  // 1st Back closes keyboard/chat focus keeping video + chat together.
-  // Next Back shows a confirmation toast; pressing Back twice within 2.5s leaves the room.
+  // 1st Back while keyboard is open: dismiss ONLY the keyboard, staying in pinned Video + Chat mode.
+  // Next Back while in pinned Video + Chat mode: exit chat mode back to full room view (still in room).
+  // Next Back outside chat mode: toast confirmation; pressing Back again within 2.5s leaves the room.
   useEffect(() => {
     if (!validRoomId || !room?.roomId || typeof window === "undefined") return;
 
@@ -217,6 +233,14 @@ export default function RoomPage() {
         exitArmedRef.current = false;
         setBackExitHint(false);
         handleKeyboardDismissed();
+        window.history.pushState(guardState, "", window.location.href);
+        return;
+      }
+
+      if (mobileChatModeRef.current) {
+        exitArmedRef.current = false;
+        setBackExitHint(false);
+        setMobileChatMode(false);
         window.history.pushState(guardState, "", window.location.href);
         return;
       }
@@ -383,6 +407,7 @@ export default function RoomPage() {
         )
       : undefined;
   const bannerMessage = fatalError || notice;
+  const splitActive = keyboardOpen || mobileChatMode;
   const keyboardSplitStyle =
     keyboardOpen && viewportHeight > 0
       ? { top: `${viewportOffsetTop}px`, height: `${viewportHeight}px` }
@@ -401,17 +426,35 @@ export default function RoomPage() {
         <div
           style={keyboardSplitStyle}
           className={
-            keyboardOpen
-              ? "mobile-watch-layout fixed inset-x-0 z-40 flex flex-col gap-1 bg-ink p-1 lg:static lg:contents"
+            splitActive
+              ? `mobile-watch-layout fixed inset-x-0 z-40 flex flex-col gap-1 bg-ink p-1 lg:static lg:contents ${
+                  keyboardOpen ? "" : "inset-y-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]"
+                }`
               : "mobile-watch-layout flex flex-col lg:contents"
           }
         >
           <div
             className={`mobile-player-area min-w-0 lg:col-start-1 lg:row-start-1 ${
-              keyboardOpen ? "shrink-0 space-y-1 lg:space-y-3" : "space-y-2 lg:space-y-3"
+              splitActive ? "shrink-0 space-y-1 lg:space-y-3" : "space-y-2 lg:space-y-3"
             }`}
           >
-            {!keyboardOpen && (
+            {mobileChatMode && !keyboardOpen && (
+              <div className="flex items-center justify-between px-1.5 py-0.5 lg:hidden">
+                <div className="min-w-0">
+                  <span className="truncate text-xs font-semibold text-white">{room.name}</span>
+                  <span className="ml-2 text-[11px] text-muted">{room.users.length} en sala</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={exitMobileChatMode}
+                  aria-label="Ver lista y opciones de la sala"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#263448] bg-[#0b1018] px-2.5 py-1 text-[11px] font-medium text-[#cbd6e5] transition hover:text-white"
+                >
+                  <X size={12} /> Ver sala
+                </button>
+              </div>
+            )}
+            {!splitActive && (
               <div className="flex items-center justify-between px-1 sm:hidden">
                 <div className="min-w-0">
                   <h1 className="truncate text-sm font-semibold">{room.name}</h1>
@@ -441,7 +484,7 @@ export default function RoomPage() {
                 )}
               </div>
             )}
-            {!keyboardOpen && (
+            {!splitActive && (
               <div className="flex items-center justify-between px-1">
                 <h2 className="text-xs font-medium text-[#cbd6e5]">
                   {isCrunchyroll
@@ -598,7 +641,7 @@ export default function RoomPage() {
 
           <div
             className={`mobile-chat-area min-w-0 lg:sticky lg:top-5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:h-[calc(100vh-112px)] ${
-              keyboardOpen ? "min-h-0 flex-1" : ""
+              splitActive ? "min-h-0 flex-1" : ""
             }`}
           >
             <ChatPanel
@@ -607,8 +650,8 @@ export default function RoomPage() {
               currentUserId={userId}
               connectionStatus={connectionStatus}
               typingUsers={typingUsers}
-              compact={keyboardOpen}
-              onInputFocusChange={setChatFocused}
+              compact={splitActive}
+              onInputFocusChange={handleChatFocusChange}
               onTypingChange={notifyTyping}
               tiktokPoll={
                 isTikTok && room.tiktokGame && activeTikTokPoll
