@@ -274,5 +274,10 @@ class MainActivity : AppCompatActivity() {
         fun handleIce(viewerId: String, candidateJson: String) {
             ScreenShareService.instance?.handleIce(viewerId, candidateJson)
         }
+
+        @JavascriptInterface
+        fun setIceServers(iceServersJson: String) {
+            ScreenShareService.instance?.setIceServersFromJson(iceServersJson)
+        }
     }
 }

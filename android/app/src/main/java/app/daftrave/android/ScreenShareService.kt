@@ -75,10 +75,45 @@ class ScreenShareService : Service() {
     private val viewerPeers = ConcurrentHashMap<String, PeerConnection>()
     private val pendingIce = ConcurrentHashMap<String, MutableList<IceCandidate>>()
 
-    private val iceServers = listOf(
+    private var iceServers: MutableList<PeerConnection.IceServer> = mutableListOf(
         PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
         PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
+        PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
+        PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer(),
     )
+
+    fun setIceServersFromJson(json: String) {
+        try {
+            val array = org.json.JSONArray(json)
+            val parsed = mutableListOf<PeerConnection.IceServer>()
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val urlsRaw = obj.opt("urls")
+                val urlList = mutableListOf<String>()
+                when (urlsRaw) {
+                    is String -> if (urlsRaw.isNotBlank()) urlList.add(urlsRaw)
+                    is org.json.JSONArray -> {
+                        for (j in 0 until urlsRaw.length()) {
+                            val u = urlsRaw.optString(j)
+                            if (u.isNotBlank()) urlList.add(u)
+                        }
+                    }
+                }
+                if (urlList.isEmpty()) continue
+                val builder = PeerConnection.IceServer.builder(urlList)
+                val user = obj.optString("username")
+                val cred = obj.optString("credential")
+                if (user.isNotBlank()) builder.setUsername(user)
+                if (cred.isNotBlank()) builder.setPassword(cred)
+                parsed.add(builder.createIceServer())
+            }
+            if (parsed.isNotEmpty()) {
+                iceServers = parsed
+            }
+        } catch (_: Exception) {
+            // keep defaults
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -261,15 +296,20 @@ class ScreenShareService : Service() {
 
                 override fun onConnectionChange(newState: PeerConnection.PeerConnectionState?) {
                     if (newState == PeerConnection.PeerConnectionState.FAILED) {
+                        // Try ICE restart before dropping viewer (helps on 4G handoffs).
+                        try {
+                            pc.restartIce()
+                        } catch (_: Exception) {
+                            // ignore
+                        }
                         emit(
                             JSONObject()
                                 .put("type", "error")
                                 .put(
                                     "message",
-                                    "No se pudo conectar el video con un espectador (red restringida o sin TURN).",
+                                    "La red móvil está inestable; reintentando video… (agrega TURN en Vercel para 4G/5G estable).",
                                 ),
                         )
-                        removeViewer(viewerId)
                     } else if (newState == PeerConnection.PeerConnectionState.CLOSED) {
                         removeViewer(viewerId)
                     }

@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RoomSignalEvent } from "@/hooks/useRoom";
 
-const ICE_SERVERS: RTCIceServer[] = [
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun2.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" },
 ];
 
 export type ScreenShareStatus = "idle" | "connecting" | "live" | "error";
@@ -31,6 +33,7 @@ interface DaftRaveAndroidBridge {
   removeViewer(viewerId: string): void;
   handleAnswer(viewerId: string, sdpJson: string): void;
   handleIce(viewerId: string, candidateJson: string): void;
+  setIceServers?(iceServersJson: string): void;
 }
 
 type NativeScreenEvent =
@@ -77,6 +80,7 @@ export function useScreenShare({
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const nativeSharingRef = useRef(false);
+  const iceServersRef = useRef<RTCIceServer[]>(DEFAULT_ICE_SERVERS);
   const viewerPeersRef = useRef(new Map<string, RTCPeerConnection>());
   const viewerPeerRef = useRef<RTCPeerConnection | null>(null);
   const activeSharerRef = useRef<ScreenSharer | null>(null);
@@ -109,6 +113,18 @@ export function useScreenShare({
     checkSupport();
     window.addEventListener("daftrave-android-ready", checkSupport);
     const retryTimer = window.setTimeout(checkSupport, 400);
+
+    // Fetch TURN/STUN config if configured on Vercel; falls back cleanly to STUN.
+    fetch("/api/turn", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { iceServers?: RTCIceServer[] } | null) => {
+        if (data?.iceServers && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+          iceServersRef.current = data.iceServers;
+          getNativeBridge()?.setIceServers?.(JSON.stringify(data.iceServers));
+        }
+      })
+      .catch(() => undefined);
+
     return () => {
       window.removeEventListener("daftrave-android-ready", checkSupport);
       window.clearTimeout(retryTimer);
@@ -240,7 +256,7 @@ export function useScreenShare({
         }
       }
 
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const pc = new RTCPeerConnection({ iceServers: iceServersRef.current });
       viewerPeersRef.current.set(viewerId, pc);
       setViewerCount(viewerPeersRef.current.size);
 
@@ -397,7 +413,7 @@ export function useScreenShare({
         if (!sdp || !sdp.type || !sdp.sdp) return;
 
         closeViewerPeer();
-        const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+        const pc = new RTCPeerConnection({ iceServers: iceServersRef.current });
         viewerPeerRef.current = pc;
         setStatus("connecting");
         setError("");
