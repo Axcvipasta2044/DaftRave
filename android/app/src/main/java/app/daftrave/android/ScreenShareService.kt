@@ -29,6 +29,8 @@ import org.webrtc.RtpReceiver
 import org.webrtc.ScreenCapturerAndroid
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
+import org.webrtc.SoftwareVideoDecoderFactory
+import org.webrtc.SoftwareVideoEncoderFactory
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoCapturer
 import org.webrtc.VideoSource
@@ -68,6 +70,7 @@ class ScreenShareService : Service() {
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
     private var isCapturing = false
+    private var bubbleController: FloatingBubbleController? = null
 
     private val viewerPeers = ConcurrentHashMap<String, PeerConnection>()
     private val pendingIce = ConcurrentHashMap<String, MutableList<IceCandidate>>()
@@ -82,7 +85,18 @@ class ScreenShareService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        bubbleController = FloatingBubbleController(this)
         createNotificationChannel()
+    }
+
+    fun showBubble() {
+        if (isCapturing) {
+            bubbleController?.show()
+        }
+    }
+
+    fun hideBubble() {
+        bubbleController?.hide()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -127,7 +141,7 @@ class ScreenShareService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("daftRave está compartiendo pantalla")
             .setContentText("Tus amigos están viendo tu pantalla en vivo.")
-            .setSmallIcon(android.R.drawable.presence_video_online)
+            .setSmallIcon(R.drawable.ic_stat_daftrave)
             .setOngoing(true)
             .setContentIntent(openPending)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Detener", stopPending)
@@ -159,10 +173,10 @@ class ScreenShareService : Service() {
                 webrtcInitialized = true
             }
 
-            // Prefer VP8/software-safe encoding so Chrome/Brave/Android viewers never get a black H264 frame.
+            // Use software VP8 encoder directly for guaranteed non-black frames across Android chipsets & browsers.
             val factory = PeerConnectionFactory.builder()
-                .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, false, false))
-                .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+                .setVideoEncoderFactory(SoftwareVideoEncoderFactory())
+                .setVideoDecoderFactory(SoftwareVideoDecoderFactory())
                 .createPeerConnectionFactory()
             peerConnectionFactory = factory
 
@@ -246,10 +260,17 @@ class ScreenShareService : Service() {
                 }
 
                 override fun onConnectionChange(newState: PeerConnection.PeerConnectionState?) {
-                    if (
-                        newState == PeerConnection.PeerConnectionState.FAILED ||
-                        newState == PeerConnection.PeerConnectionState.CLOSED
-                    ) {
+                    if (newState == PeerConnection.PeerConnectionState.FAILED) {
+                        emit(
+                            JSONObject()
+                                .put("type", "error")
+                                .put(
+                                    "message",
+                                    "No se pudo conectar el video con un espectador (red restringida o sin TURN).",
+                                ),
+                        )
+                        removeViewer(viewerId)
+                    } else if (newState == PeerConnection.PeerConnectionState.CLOSED) {
                         removeViewer(viewerId)
                     }
                 }
@@ -442,6 +463,7 @@ class ScreenShareService : Service() {
         eglBase = null
 
         emit(JSONObject().put("type", "stopped"))
+        bubbleController?.hide()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
