@@ -97,10 +97,21 @@ class MainActivity : AppCompatActivity() {
             allowFileAccess = true
             useWideViewPort = true
             loadWithOverviewMode = true
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            userAgentString = "$userAgentString daftRaveAndroid/1.1"
         }
 
+        webView.clearCache(true)
         webView.addJavascriptInterface(DaftRaveJsBridge(), "DaftRaveAndroid")
-        webView.webViewClient = object : WebViewClient() {}
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                view?.evaluateJavascript(
+                    "window.__DAFTRIVE_ANDROID = true; window.dispatchEvent(new Event('daftrave-android-ready'));",
+                    null,
+                )
+            }
+        }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
                 view: WebView?,

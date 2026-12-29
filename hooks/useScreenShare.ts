@@ -51,8 +51,13 @@ declare global {
 function getNativeBridge(): DaftRaveAndroidBridge | null {
   if (typeof window === "undefined") return null;
   const bridge = window.DaftRaveAndroid;
-  if (!bridge || typeof bridge.startScreenShare !== "function") return null;
-  return bridge;
+  if (!bridge) return null;
+  try {
+    if (typeof bridge.startScreenShare === "function") return bridge;
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 export function useScreenShare({
@@ -86,13 +91,28 @@ export function useScreenShare({
   publishRef.current = publishSignal;
 
   useEffect(() => {
-    const hasNative = Boolean(getNativeBridge()?.isScreenShareSupported());
-    setIsSupported(
-      hasNative ||
-        (typeof navigator !== "undefined" &&
-          typeof navigator.mediaDevices?.getDisplayMedia === "function" &&
-          typeof RTCPeerConnection === "function"),
-    );
+    const checkSupport = () => {
+      let hasNative = false;
+      try {
+        hasNative = Boolean(getNativeBridge()?.isScreenShareSupported());
+      } catch {
+        hasNative = false;
+      }
+      setIsSupported(
+        hasNative ||
+          (typeof navigator !== "undefined" &&
+            typeof navigator.mediaDevices?.getDisplayMedia === "function" &&
+            typeof RTCPeerConnection === "function"),
+      );
+    };
+
+    checkSupport();
+    window.addEventListener("daftrave-android-ready", checkSupport);
+    const retryTimer = window.setTimeout(checkSupport, 400);
+    return () => {
+      window.removeEventListener("daftrave-android-ready", checkSupport);
+      window.clearTimeout(retryTimer);
+    };
   }, []);
 
   useEffect(() => {
