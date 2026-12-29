@@ -166,6 +166,20 @@ export function ScreenSharePanel({
                   </button>
                 )}
               </div>
+            ) : isSelf && status === "live" ? (
+              <div className="flex max-w-sm flex-col items-center gap-2 text-xs text-[#cbd6e5]">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-rose-300">
+                  <span className="h-2 w-2 rounded-full bg-rose-400 pulse-dot" />
+                  Transmitiendo en vivo
+                </span>
+                <p className="text-sm font-medium text-white">
+                  Tu pantalla se está compartiendo con la sala
+                </p>
+                <p className="text-[11px] text-muted">
+                  Puedes salir de la app para mostrar otras apps o juegos. ({viewerCount}{" "}
+                  {viewerCount === 1 ? "espectador" : "espectadores"})
+                </p>
+              </div>
             ) : (
               <div className="flex flex-col items-center gap-2 text-xs text-muted">
                 <Loader2 size={20} className="animate-spin text-blue-bright" />

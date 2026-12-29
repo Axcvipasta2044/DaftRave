@@ -47,6 +47,9 @@ class ScreenShareService : Service() {
         private const val NOTIFICATION_ID = 4102
 
         @Volatile
+        private var webrtcInitialized = false
+
+        @Volatile
         var instance: ScreenShareService? = null
             private set
 
@@ -147,14 +150,18 @@ class ScreenShareService : Service() {
             val egl = EglBase.create()
             eglBase = egl
 
-            PeerConnectionFactory.initialize(
-                PeerConnectionFactory.InitializationOptions.builder(applicationContext)
-                    .setEnableInternalTracer(false)
-                    .createInitializationOptions(),
-            )
+            if (!webrtcInitialized) {
+                PeerConnectionFactory.initialize(
+                    PeerConnectionFactory.InitializationOptions.builder(applicationContext)
+                        .setEnableInternalTracer(false)
+                        .createInitializationOptions(),
+                )
+                webrtcInitialized = true
+            }
 
+            // Prefer VP8/software-safe encoding so Chrome/Brave/Android viewers never get a black H264 frame.
             val factory = PeerConnectionFactory.builder()
-                .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+                .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, false, false))
                 .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
                 .createPeerConnectionFactory()
             peerConnectionFactory = factory
@@ -177,6 +184,7 @@ class ScreenShareService : Service() {
             capturer.initialize(helper, applicationContext, source.capturerObserver)
 
             val (width, height) = getScaledCaptureSize()
+            source.adaptOutputFormat(width, height, 30)
             capturer.startCapture(width, height, 30)
 
             val track = factory.createVideoTrack("daftrave_screen_v0", source)
