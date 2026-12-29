@@ -298,7 +298,7 @@ class ScreenShareService : Service() {
                     if (newState == PeerConnection.PeerConnectionState.FAILED) {
                         // Try ICE restart before dropping viewer (helps on 4G handoffs).
                         try {
-                            pc.restartIce()
+                            viewerPeers[viewerId]?.restartIce()
                         } catch (_: Exception) {
                             // ignore
                         }
