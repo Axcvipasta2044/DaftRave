@@ -74,6 +74,9 @@ export function buildFacebookEmbedUrl(videoUrl: string): string {
   const params = new URLSearchParams({
     href: videoUrl,
     show_text: "false",
+    width: "560",
+    allowfullscreen: "true",
+    autoplay: "false",
     t: "0",
   });
   return `https://www.facebook.com/plugins/video.php?${params.toString()}`;
