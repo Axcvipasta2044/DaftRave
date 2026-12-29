@@ -23,6 +23,38 @@ interface UseScreenShareOptions {
   setScreenSignalHandler: (handler: ((event: RoomSignalEvent) => void) | null) => void;
 }
 
+interface DaftRaveAndroidBridge {
+  isScreenShareSupported(): boolean;
+  startScreenShare(): void;
+  stopScreenShare(): void;
+  addViewer(viewerId: string): void;
+  removeViewer(viewerId: string): void;
+  handleAnswer(viewerId: string, sdpJson: string): void;
+  handleIce(viewerId: string, candidateJson: string): void;
+}
+
+type NativeScreenEvent =
+  | { type: "started" }
+  | { type: "stopped" }
+  | { type: "viewerCount"; count: number }
+  | { type: "offer"; targetId: string; sdp: RTCSessionDescriptionInit }
+  | { type: "ice"; targetId: string; candidate: RTCIceCandidateInit }
+  | { type: "error"; message: string };
+
+declare global {
+  interface Window {
+    DaftRaveAndroid?: DaftRaveAndroidBridge;
+    __daftraveNativeScreenCallback?: (event: NativeScreenEvent) => void;
+  }
+}
+
+function getNativeBridge(): DaftRaveAndroidBridge | null {
+  if (typeof window === "undefined") return null;
+  const bridge = window.DaftRaveAndroid;
+  if (!bridge || typeof bridge.startScreenShare !== "function") return null;
+  return bridge;
+}
+
 export function useScreenShare({
   userId,
   userName,
@@ -39,6 +71,7 @@ export function useScreenShare({
   const [error, setError] = useState("");
 
   const localStreamRef = useRef<MediaStream | null>(null);
+  const nativeSharingRef = useRef(false);
   const viewerPeersRef = useRef(new Map<string, RTCPeerConnection>());
   const viewerPeerRef = useRef<RTCPeerConnection | null>(null);
   const activeSharerRef = useRef<ScreenSharer | null>(null);
@@ -53,11 +86,59 @@ export function useScreenShare({
   publishRef.current = publishSignal;
 
   useEffect(() => {
+    const hasNative = Boolean(getNativeBridge()?.isScreenShareSupported());
     setIsSupported(
-      typeof navigator !== "undefined" &&
-        typeof navigator.mediaDevices?.getDisplayMedia === "function" &&
-        typeof RTCPeerConnection === "function",
+      hasNative ||
+        (typeof navigator !== "undefined" &&
+          typeof navigator.mediaDevices?.getDisplayMedia === "function" &&
+          typeof RTCPeerConnection === "function"),
     );
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.__daftraveNativeScreenCallback = (event: NativeScreenEvent) => {
+      if (!event || typeof event.type !== "string") return;
+      if (event.type === "started") {
+        nativeSharingRef.current = true;
+        setIsSharing(true);
+        setActiveSharer({ id: userIdRef.current, name: userNameRef.current });
+        setStatus("live");
+        setError("");
+        void publishRef.current("screen:start", { userName: userNameRef.current });
+      } else if (event.type === "stopped") {
+        const wasSharing = nativeSharingRef.current;
+        nativeSharingRef.current = false;
+        setIsSharing(false);
+        setStream(null);
+        setViewerCount(0);
+        setStatus("idle");
+        setActiveSharer((prev) => (prev?.id === userIdRef.current ? null : prev));
+        if (wasSharing && userIdRef.current) {
+          void publishRef.current("screen:stop", { userName: userNameRef.current });
+        }
+      } else if (event.type === "viewerCount" && typeof event.count === "number") {
+        setViewerCount(event.count);
+      } else if (event.type === "offer") {
+        void publishRef.current("screen:offer", {
+          targetId: event.targetId,
+          sdp: event.sdp,
+        });
+      } else if (event.type === "ice") {
+        void publishRef.current("screen:ice", {
+          targetId: event.targetId,
+          candidate: event.candidate,
+        });
+      } else if (event.type === "error") {
+        nativeSharingRef.current = false;
+        setIsSharing(false);
+        setStatus("error");
+        setError(event.message || "No se pudo iniciar la captura de pantalla en Android.");
+      }
+    };
+    return () => {
+      delete window.__daftraveNativeScreenCallback;
+    };
   }, []);
 
   const closeViewerPeer = useCallback(() => {
@@ -93,6 +174,11 @@ export function useScreenShare({
         }
         localStreamRef.current = null;
       }
+      const nativeBridge = getNativeBridge();
+      if (nativeSharingRef.current && nativeBridge) {
+        nativeBridge.stopScreenShare();
+      }
+      nativeSharingRef.current = false;
       closeAllPresenterPeers();
       pendingIceRef.current.clear();
       setIsSharing(false);
@@ -191,7 +277,7 @@ export function useScreenShare({
       if (!clientId || !myId) return;
 
       if (name === "screen:query") {
-        if (clientId !== myId && localStreamRef.current) {
+        if (clientId !== myId && (localStreamRef.current || nativeSharingRef.current)) {
           void publishRef.current("screen:present", {
             targetId: clientId,
             userName: userNameRef.current,
@@ -201,7 +287,14 @@ export function useScreenShare({
       }
 
       if (name === "screen:present") {
-        if (data.targetId !== myId || clientId === myId || localStreamRef.current) return;
+        if (
+          data.targetId !== myId ||
+          clientId === myId ||
+          localStreamRef.current ||
+          nativeSharingRef.current
+        ) {
+          return;
+        }
         const sharerName =
           typeof data.userName === "string" && data.userName.trim()
             ? data.userName.trim().slice(0, 24)
@@ -216,7 +309,7 @@ export function useScreenShare({
       if (name === "screen:start") {
         if (clientId === myId) return;
         // If we were sharing and someone else started, ignore unless we stopped.
-        if (localStreamRef.current) return;
+        if (localStreamRef.current || nativeSharingRef.current) return;
         const sharerName =
           typeof data.userName === "string" && data.userName.trim()
             ? data.userName.trim().slice(0, 24)
@@ -243,6 +336,9 @@ export function useScreenShare({
       }
 
       if (name === "screen:peer-left") {
+        if (nativeSharingRef.current) {
+          getNativeBridge()?.removeViewer(clientId);
+        }
         const peer = viewerPeersRef.current.get(clientId);
         if (peer) {
           try {
@@ -265,13 +361,18 @@ export function useScreenShare({
       }
 
       if (name === "screen:join") {
-        if (data.targetId !== myId || !localStreamRef.current) return;
+        if (data.targetId !== myId) return;
+        if (nativeSharingRef.current) {
+          getNativeBridge()?.addViewer(clientId);
+          return;
+        }
+        if (!localStreamRef.current) return;
         await createPresenterPeerForViewer(clientId);
         return;
       }
 
       if (name === "screen:offer") {
-        if (data.targetId !== myId || localStreamRef.current) return;
+        if (data.targetId !== myId || localStreamRef.current || nativeSharingRef.current) return;
         const sdp = data.sdp as RTCSessionDescriptionInit | undefined;
         if (!sdp || !sdp.type || !sdp.sdp) return;
 
@@ -325,10 +426,16 @@ export function useScreenShare({
       }
 
       if (name === "screen:answer") {
-        if (data.targetId !== myId || !localStreamRef.current) return;
+        if (data.targetId !== myId) return;
         const sdp = data.sdp as RTCSessionDescriptionInit | undefined;
+        if (!sdp || !sdp.type || !sdp.sdp) return;
+        if (nativeSharingRef.current) {
+          getNativeBridge()?.handleAnswer(clientId, JSON.stringify(sdp));
+          return;
+        }
+        if (!localStreamRef.current) return;
         const pc = viewerPeersRef.current.get(clientId);
-        if (!sdp || !sdp.type || !sdp.sdp || !pc) return;
+        if (!pc) return;
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(sdp));
           await flushPendingIce(clientId, pc);
@@ -342,6 +449,10 @@ export function useScreenShare({
         if (data.targetId !== myId) return;
         const candidate = data.candidate as RTCIceCandidateInit | undefined;
         if (!candidate) return;
+        if (nativeSharingRef.current) {
+          getNativeBridge()?.handleIce(clientId, JSON.stringify(candidate));
+          return;
+        }
         const pc = localStreamRef.current
           ? viewerPeersRef.current.get(clientId)
           : viewerPeerRef.current;
@@ -405,17 +516,23 @@ export function useScreenShare({
 
   const startSharing = useCallback(async () => {
     setError("");
+    if (activeSharerRef.current && activeSharerRef.current.id !== userIdRef.current) {
+      setError(`${activeSharerRef.current.name} ya está compartiendo pantalla.`);
+      return;
+    }
+
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && nativeBridge.isScreenShareSupported()) {
+      nativeBridge.startScreenShare();
+      return;
+    }
+
     if (
       typeof navigator === "undefined" ||
       typeof navigator.mediaDevices?.getDisplayMedia !== "function"
     ) {
       setError("Tu navegador no permite compartir pantalla desde la web.");
       setStatus("error");
-      return;
-    }
-
-    if (activeSharerRef.current && activeSharerRef.current.id !== userIdRef.current) {
-      setError(`${activeSharerRef.current.name} ya está compartiendo pantalla.`);
       return;
     }
 
