@@ -4,6 +4,8 @@ import {
   Loader2,
   Maximize,
   MonitorOff,
+  Pause,
+  Play,
   RefreshCw,
   Users,
   Volume2,
@@ -37,6 +39,7 @@ export function ScreenSharePanel({
 }: ScreenSharePanelProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(isSelf);
+  const [paused, setPaused] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
   useEffect(() => {
@@ -70,6 +73,19 @@ export function ScreenSharePanel({
       if (!nextMuted) {
         void video.play().then(() => setAutoplayBlocked(false)).catch(() => undefined);
       }
+    }
+  }
+
+  function togglePause() {
+    if (isSelf) return;
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      setPaused(false);
+      void video.play().then(() => setAutoplayBlocked(false)).catch(() => undefined);
+    } else {
+      video.pause();
+      setPaused(true);
     }
   }
 
@@ -191,14 +207,25 @@ export function ScreenSharePanel({
           </span>
           <div className="flex items-center gap-2.5">
             {!isSelf && (
-              <button
-                type="button"
-                onClick={toggleMute}
-                aria-label={muted ? "Activar sonido" : "Silenciar"}
-                className="text-muted transition hover:text-white"
-              >
-                {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={togglePause}
+                  aria-label={paused ? "Reanudar video" : "Pausar video"}
+                  title={paused ? "Reanudar" : "Pausar"}
+                  className="text-muted transition hover:text-white"
+                >
+                  {paused ? <Play size={16} /> : <Pause size={16} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  aria-label={muted ? "Activar sonido" : "Silenciar"}
+                  className="text-muted transition hover:text-white"
+                >
+                  {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                </button>
+              </>
             )}
             <button
               type="button"

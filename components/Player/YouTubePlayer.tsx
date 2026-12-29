@@ -115,7 +115,7 @@ export function YouTubePlayer({
           videoId: initialVideoId ?? undefined,
           playerVars: {
             autoplay: 0,
-            controls: canControlRef.current ? 1 : 0,
+            controls: 1,
             disablekb: canControlRef.current ? 0 : 1,
             fs: 1,
             modestbranding: 1,
@@ -166,6 +166,7 @@ export function YouTubePlayer({
                 return;
               }
 
+              if (!canControlRef.current) return;
               if (Date.now() < suppressUntilRef.current) return;
               const player = playerRef.current;
               if (!player) return;
