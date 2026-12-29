@@ -11,6 +11,7 @@ import type {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
 import { parseBilibiliVideoId } from "@/lib/bilibili";
+import { normalizeFacebookVideoUrl } from "@/lib/facebook";
 import {
   isValidImageDataUrl,
   MAX_AVATAR_DATA_URL_LENGTH,
@@ -339,6 +340,7 @@ function isValidSnapshot(
     candidate.platform !== "crunchyroll" &&
     candidate.platform !== "bilibili" &&
     candidate.platform !== "tiktok" &&
+    candidate.platform !== "facebook" &&
     candidate.platform !== "screen"
   ) {
     return false;
@@ -371,6 +373,21 @@ function isValidSnapshot(
     candidate.tiktokVideoId !== null &&
     (typeof candidate.tiktokVideoId !== "string" ||
       getTikTokVideoId(candidate.tiktokVideoId) !== candidate.tiktokVideoId)
+  ) {
+    return false;
+  }
+  if (
+    candidate.facebookUrl !== undefined &&
+    candidate.facebookUrl !== null &&
+    (typeof candidate.facebookUrl !== "string" ||
+      !normalizeFacebookVideoUrl(candidate.facebookUrl))
+  ) {
+    return false;
+  }
+  if (
+    candidate.platform === "facebook" &&
+    (typeof candidate.facebookUrl !== "string" ||
+      !normalizeFacebookVideoUrl(candidate.facebookUrl))
   ) {
     return false;
   }
@@ -748,15 +765,20 @@ export function useRoom(
               ? "bilibili"
               : snapshot.platform === "tiktok"
                 ? "tiktok"
-                : snapshot.platform === "screen"
-                  ? "screen"
-                  : "youtube",
+                : snapshot.platform === "facebook"
+                  ? "facebook"
+                  : snapshot.platform === "screen"
+                    ? "screen"
+                    : "youtube",
         subAdminIds: subAdmins,
         crunchyrollUrl: snapshot.crunchyrollUrl
           ? normalizeCrunchyrollUrl(snapshot.crunchyrollUrl)
           : null,
         bilibiliVideoId: snapshot.bilibiliVideoId ?? null,
         tiktokVideoId: snapshot.tiktokVideoId ?? null,
+        facebookUrl: snapshot.facebookUrl
+          ? normalizeFacebookVideoUrl(snapshot.facebookUrl)
+          : null,
         name: snapshot.name.slice(0, 48),
         messages: sanitizeMessages(snapshot.messages),
         users,
@@ -1330,6 +1352,7 @@ export function useRoom(
           tiktokVideoId: videoId,
           crunchyrollUrl: null,
           bilibiliVideoId: null,
+          facebookUrl: null,
           currentTime: 0,
           isPlaying: false,
         });
@@ -1339,6 +1362,27 @@ export function useRoom(
           current.users.find((user) => user.id === message.clientId)?.name ||
           "Alguien";
         appendSystemMessage(`${actorName} cambió el video de TikTok`);
+      } else if (message.name === "facebook:set-video") {
+        if (!canManageRoom(message.clientId, current) || typeof data.url !== "string") return;
+        const normalizedUrl = normalizeFacebookVideoUrl(data.url);
+        if (!normalizedUrl) return;
+        updateRoom({
+          ...current,
+          platform: "facebook",
+          videoId: null,
+          facebookUrl: normalizedUrl,
+          crunchyrollUrl: null,
+          bilibiliVideoId: null,
+          tiktokVideoId: null,
+          currentTime: 0,
+          isPlaying: false,
+        });
+        setSync({ type: "pause", currentTime: 0, isPlaying: false, sentAt: Date.now() });
+        const actorName =
+          presenceUsersRef.current.get(message.clientId ?? "")?.name ||
+          current.users.find((user) => user.id === message.clientId)?.name ||
+          "Alguien";
+        appendSystemMessage(`${actorName} cambió el video de Facebook`);
       } else if (message.name === "playback:action") {
         if (
           !canManageRoom(message.clientId, current) ||
@@ -2069,6 +2113,23 @@ export function useRoom(
     [publish],
   );
 
+  const setFacebookUrl = useCallback(
+    (value: string) => {
+      const current = roomRef.current;
+      if (!current || !canManageRoom(userIdRef.current, current)) {
+        setNotice("Solo el Admin o un Sub-admin puede cambiar el video de Facebook.");
+        return;
+      }
+      const normalizedUrl = normalizeFacebookVideoUrl(value);
+      if (!normalizedUrl) {
+        setNotice("Pega un enlace válido de un video o reel público de Facebook.");
+        return;
+      }
+      void publish("facebook:set-video", { url: normalizedUrl });
+    },
+    [publish],
+  );
+
   const playNextVideo = useCallback(() => {
     const current = roomRef.current;
     if (!current || !canManageRoom(userIdRef.current, current)) return;
@@ -2278,6 +2339,7 @@ export function useRoom(
     setCrunchyrollUrl,
     setBilibiliVideo,
     setTikTokVideo,
+    setFacebookUrl,
     setSubAdmin,
     transferHost,
     playNextVideo,

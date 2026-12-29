@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Camera,
   Clapperboard,
+  Globe,
   Link2,
   MonitorUp,
   Puzzle,
@@ -20,6 +21,7 @@ import { useRouter } from "next/navigation";
 import { normalizeCrunchyrollUrl } from "@/lib/crunchyroll";
 import { PwaInstallButton } from "@/components/PwaInstallButton";
 import { extractBilibiliVideoId, serializeBilibiliVideoId } from "@/lib/bilibili";
+import { normalizeFacebookVideoUrl } from "@/lib/facebook";
 import {
   compressAvatarFile,
   isValidImageDataUrl,
@@ -93,6 +95,7 @@ export default function HomePage() {
     let crunchyrollUrl: string | null = null;
     let bilibiliVideoId: string | null = null;
     let tiktokVideoId: string | null = null;
+    let facebookUrl: string | null = null;
 
     if (platform === "youtube") {
       videoId = extractYouTubeId(videoLink);
@@ -119,6 +122,12 @@ export default function HomePage() {
       tiktokVideoId = getTikTokVideoId(videoLink);
       if (!tiktokVideoId) {
         setError("Pega un enlace válido de un video de TikTok.");
+        return;
+      }
+    } else if (platform === "facebook") {
+      facebookUrl = normalizeFacebookVideoUrl(videoLink);
+      if (!facebookUrl) {
+        setError("Pega un enlace válido de un video o reel público de Facebook.");
         return;
       }
     }
@@ -150,6 +159,7 @@ export default function HomePage() {
         crunchyrollUrl,
         bilibiliVideoId,
         tiktokVideoId,
+        facebookUrl,
         currentTime: 0,
         isPlaying: false,
       };
@@ -176,6 +186,7 @@ export default function HomePage() {
   const isCrunchyroll = platform === "crunchyroll";
   const isBilibili = platform === "bilibili";
   const isTikTok = platform === "tiktok";
+  const isFacebook = platform === "facebook";
   const isScreen = platform === "screen";
 
   return (
@@ -323,13 +334,31 @@ export default function HomePage() {
             <button
               type="button"
               role="tab"
+              aria-selected={isFacebook}
+              onClick={() => {
+                setPlatform("facebook");
+                setVideoLink("");
+                setError("");
+              }}
+              className={`flex h-10 items-center justify-center gap-1 rounded-lg text-[11px] font-semibold transition sm:gap-2 sm:text-xs ${
+                isFacebook
+                  ? "bg-[#1877F2]/20 text-white ring-1 ring-[#1877F2]/70"
+                  : "text-muted hover:text-white"
+              }`}
+            >
+              <Globe size={14} className={isFacebook ? "text-[#4599ff]" : "text-muted"} />
+              <span>Facebook</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={isScreen}
               onClick={() => {
                 setPlatform("screen");
                 setVideoLink("");
                 setError("");
               }}
-              className={`col-span-2 flex h-10 items-center justify-center gap-1.5 rounded-lg text-[11px] font-semibold transition sm:text-xs ${
+              className={`flex h-10 items-center justify-center gap-1.5 rounded-lg text-[11px] font-semibold transition sm:text-xs ${
                 isScreen
                   ? "bg-cyan-400/15 text-white ring-1 ring-cyan-300/60"
                   : "text-muted hover:text-white"
@@ -396,7 +425,9 @@ export default function HomePage() {
                       ? "Video de Bilibili"
                       : isTikTok
                         ? "Video de TikTok"
-                        : "Video para empezar"}
+                        : isFacebook
+                          ? "Video o reel de Facebook"
+                          : "Video para empezar"}
                 </label>
                 <input
                   id="start-video"
@@ -410,7 +441,9 @@ export default function HomePage() {
                         ? "https://www.bilibili.com/video/BV..."
                         : isTikTok
                           ? "https://www.tiktok.com/@usuario/video/..."
-                          : "Pega un enlace de YouTube"
+                          : isFacebook
+                            ? "https://www.facebook.com/watch/?v=... o /reel/..."
+                            : "Pega un enlace de YouTube"
                   }
                   className="mt-2 h-11 w-full rounded-lg border border-[#263448] bg-[#080d14] px-3 text-base outline-none placeholder:text-[#65748a] focus:border-blue/70 sm:text-sm"
                 />

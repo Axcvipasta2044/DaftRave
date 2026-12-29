@@ -10,6 +10,7 @@ import { TikTokGamePanel } from "@/components/TikTok/TikTokGamePanel";
 import { Playlist } from "@/components/Playlist/Playlist";
 import { BilibiliPanel } from "@/components/Player/BilibiliPanel";
 import { CrunchyrollPanel } from "@/components/Player/CrunchyrollPanel";
+import { FacebookPanel } from "@/components/Player/FacebookPanel";
 import { ScreenSharePanel } from "@/components/Player/ScreenSharePanel";
 import { TikTokPlayer } from "@/components/Player/TikTokPlayer";
 import { YouTubePlayer } from "@/components/Player/YouTubePlayer";
@@ -98,6 +99,7 @@ export default function RoomPage() {
     setCrunchyrollUrl,
     setBilibiliVideo,
     setTikTokVideo,
+    setFacebookUrl,
     setSubAdmin,
     transferHost,
     playNextVideo,
@@ -392,6 +394,7 @@ export default function RoomPage() {
   const isCrunchyroll = room.platform === "crunchyroll";
   const isBilibili = room.platform === "bilibili";
   const isTikTok = room.platform === "tiktok";
+  const isFacebook = room.platform === "facebook";
   const isScreenRoom = room.platform === "screen";
   const activeTikTokPoll = room.tiktokGame?.entries.find(
     (entry) => entry.id === room.tiktokGame?.currentEntryId,
@@ -493,9 +496,11 @@ export default function RoomPage() {
                       ? "Bilibili"
                       : isTikTok
                         ? "TikTok"
-                        : isScreenRoom
-                          ? "Pantalla compartida"
-                          : "Ahora en reproducción"}
+                        : isFacebook
+                          ? "Facebook"
+                          : isScreenRoom
+                            ? "Pantalla compartida"
+                            : "Ahora en reproducción"}
                 </h2>
                 <div className="flex items-center gap-2 sm:gap-3">
                   {screenShare.isSupported && (
@@ -622,6 +627,13 @@ export default function RoomPage() {
                 videoId={room.tiktokVideoId ?? null}
                 canManage={canManage}
                 onChangeVideo={setTikTokVideo}
+              />
+            ) : isFacebook ? (
+              <FacebookPanel
+                videoUrl={room.facebookUrl ?? null}
+                canManage={canManage}
+                compact={keyboardOpen}
+                onChangeVideo={setFacebookUrl}
               />
             ) : (
               <YouTubePlayer
