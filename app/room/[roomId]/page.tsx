@@ -36,6 +36,11 @@ export default function RoomPage() {
   const [chatFocused, setChatFocused] = useState(false);
   const [mobileChatMode, setMobileChatMode] = useState(false);
   const [backExitHint, setBackExitHint] = useState(false);
+  const [nativeToast, setNativeToast] = useState("");
+  const nativeToastTimerRef = useRef<number | null>(null);
+  const pendingNativePickRef = useRef<
+    { platform: "youtube"; videoId: string } | { platform: "facebook"; url: string } | null
+  >(null);
   const liveTimeRef = useRef<(() => number | null) | null>(null);
   const chatFocusedRef = useRef(false);
   const mobileChatModeRef = useRef(false);
@@ -123,23 +128,65 @@ export default function RoomPage() {
     setScreenSignalHandler,
   });
 
-  const handlePickNativeYouTube = useCallback(
-    (videoId: string) => {
-      if (room?.hostId === userId || (room?.subAdminIds ?? []).includes(userId)) {
-        selectVideo(videoId, true);
+  const showNativeToast = useCallback((message: string) => {
+    setNativeToast(message);
+    if (nativeToastTimerRef.current !== null) {
+      window.clearTimeout(nativeToastTimerRef.current);
+    }
+    nativeToastTimerRef.current = window.setTimeout(() => {
+      setNativeToast("");
+      nativeToastTimerRef.current = null;
+    }, 3200);
+  }, []);
+
+  const applyNativePick = useCallback(
+    (pick: { platform: "youtube"; videoId: string } | { platform: "facebook"; url: string }) => {
+      if (pick.platform === "youtube") {
+        if (!room?.videoId && (room?.hostId === userId || (room?.subAdminIds ?? []).includes(userId))) {
+          selectVideo(pick.videoId, true);
+          showNativeToast("Video de YouTube puesto en la sala");
+        } else {
+          addVideo(pick.videoId);
+          showNativeToast("Video añadido a la playlist");
+        }
       } else {
-        addVideo(videoId);
+        setFacebookUrl(pick.url);
+        showNativeToast("Video de Facebook puesto en la sala");
       }
     },
-    [addVideo, room?.hostId, room?.subAdminIds, selectVideo, userId],
+    [addVideo, room?.hostId, room?.subAdminIds, room?.videoId, selectVideo, setFacebookUrl, showNativeToast, userId],
+  );
+
+  const handlePickNativeYouTube = useCallback(
+    (videoId: string) => {
+      if (connectionStatus !== "connected" || !room) {
+        pendingNativePickRef.current = { platform: "youtube", videoId };
+        showNativeToast("Añadiendo video a la playlist…");
+        return;
+      }
+      applyNativePick({ platform: "youtube", videoId });
+    },
+    [applyNativePick, connectionStatus, room, showNativeToast],
   );
 
   const handlePickNativeFacebook = useCallback(
     (url: string) => {
-      setFacebookUrl(url);
+      if (connectionStatus !== "connected" || !room) {
+        pendingNativePickRef.current = { platform: "facebook", url };
+        showNativeToast("Enviando video de Facebook a la sala…");
+        return;
+      }
+      applyNativePick({ platform: "facebook", url });
     },
-    [setFacebookUrl],
+    [applyNativePick, connectionStatus, room, showNativeToast],
   );
+
+  useEffect(() => {
+    if (connectionStatus !== "connected" || !room || !pendingNativePickRef.current) return;
+    const pending = pendingNativePickRef.current;
+    pendingNativePickRef.current = null;
+    applyNativePick(pending);
+  }, [applyNativePick, connectionStatus, room]);
 
   const nativeVideo = useNativeVideo({
     sync,
@@ -799,6 +846,17 @@ export default function RoomPage() {
           />
         </div>
       </div>
+      {nativeToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed inset-x-0 top-[max(1rem,env(safe-area-inset-top))] z-50 flex justify-center px-4"
+        >
+          <span className="rounded-full border border-emerald-400/35 bg-[#0b1018]/95 px-4 py-2 text-xs font-medium text-emerald-200 shadow-lg">
+            {nativeToast}
+          </span>
+        </div>
+      )}
       {backExitHint && (
         <div
           role="status"
