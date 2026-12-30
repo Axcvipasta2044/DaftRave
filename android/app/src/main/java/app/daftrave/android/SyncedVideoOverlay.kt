@@ -195,8 +195,7 @@ class SyncedVideoOverlay(
                 style.textContent = [
                   'html, body { margin: 0 !important; padding: 0 !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; background: #000 !important; }',
                   'ytm-mobile-topbar-renderer, ytm-item-section-renderer, ytm-engagement-panel-section-list-renderer, .mobile-topbar-header, ytm-slim-video-metadata-section-renderer, ytm-single-column-watch-next-results-renderer > :not(:first-child), [role="banner"], header, footer { display: none !important; }',
-                  '#player, #player-container-id, .player-container, .player-size, .html5-video-player, .html5-video-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 999999 !important; }',
-                  'video { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; object-fit: contain !important; background: #000 !important; }',
+                  'video { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; object-fit: contain !important; background: #000 !important; z-index: 2147483640 !important; }',
                 ].join('\n');
                 (document.head || document.documentElement).appendChild(style);
                 window.__daftraveSyncStyle = true;
@@ -236,6 +235,10 @@ class SyncedVideoOverlay(
                   v.addEventListener('pause', function() {
                     if (Date.now() < (window.__daftraveSuppressUntil || 0)) return;
                     window.DaftRaveSyncedPlayer.onPlaybackEvent('pause', v.currentTime || 0);
+                  });
+                  v.addEventListener('seeked', function() {
+                    if (Date.now() < (window.__daftraveSuppressUntil || 0)) return;
+                    window.DaftRaveSyncedPlayer.onPlaybackEvent('seek', v.currentTime || 0);
                   });
                 }, 700);
               }

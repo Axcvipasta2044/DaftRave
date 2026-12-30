@@ -25,7 +25,7 @@ interface DaftRaveNativeVideoBridge {
 
 export type NativeVideoEvent =
   | { type: "picked"; platform: "youtube" | "facebook"; url: string; videoId: string }
-  | { type: "playback"; action: "play" | "pause"; currentTime: number }
+  | { type: "playback"; action: "play" | "pause" | "seek"; currentTime: number }
   | { type: "streamDetected"; kind: "mp4" | "m3u8"; url: string }
   | { type: "playerClosed" };
 
@@ -107,7 +107,9 @@ export function useNativeVideo({
 
   useEffect(() => {
     if (!playerActive || !sync) return;
-    getNativeVideoBridge()?.syncSyncedPlayer?.(sync.type, sync.currentTime || 0);
+    const elapsed = sync.isPlaying ? Math.max(0, (Date.now() - sync.sentAt) / 1000) : 0;
+    const targetTime = Math.max(0, (sync.currentTime || 0) + elapsed);
+    getNativeVideoBridge()?.syncSyncedPlayer?.(sync.type, targetTime);
   }, [playerActive, sync]);
 
   // Keep the native Android WebView pixel-locked to the exact video slot rectangle during scrolling/resizing.
