@@ -27,9 +27,8 @@ class SyncedVideoOverlay(
     private val context: Context,
     private val onEvent: (JSONObject) -> Unit,
 ) {
-    val container: LinearLayout
+    val container: FrameLayout
     private val webView: WebView
-    private val titleLabel: TextView
     private val streamBadge: TextView
 
     private var active = false
@@ -45,27 +44,12 @@ class SyncedVideoOverlay(
     ).toInt()
 
     init {
-        container = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#05070B"))
+        container = FrameLayout(context).apply {
+            setBackgroundColor(Color.BLACK)
             visibility = View.GONE
-            elevation = dp(10).toFloat()
+            elevation = dp(6).toFloat()
             clipChildren = true
             clipToPadding = true
-        }
-
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#0B1018"))
-            setPadding(dp(10), dp(4), dp(8), dp(4))
-        }
-
-        titleLabel = TextView(context).apply {
-            text = "Reproductor nativo"
-            textSize = 11f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#DCE4EF"))
         }
 
         streamBadge = TextView(context).apply {
@@ -75,48 +59,65 @@ class SyncedVideoOverlay(
             setTextColor(Color.parseColor("#67E8F9"))
             background = GradientDrawable().apply {
                 cornerRadius = dp(6).toFloat()
-                setColor(Color.parseColor("#132F38"))
+                setColor(Color.parseColor("#CC08141A"))
             }
             setPadding(dp(6), dp(2), dp(6), dp(2))
             visibility = View.GONE
         }
 
-        val spacer = View(context)
         val closeBtn = Button(context).apply {
-            text = "✕ Cerrar"
+            text = "✕"
             isAllCaps = false
-            textSize = 11f
+            textSize = 12f
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
-                cornerRadius = dp(6).toFloat()
-                setColor(Color.parseColor("#1C2838"))
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.parseColor("#B30B1018"))
+                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
             }
-            setPadding(dp(10), 0, dp(10), 0)
+            setPadding(0, 0, 0, 0)
             setOnClickListener {
                 close()
                 onEvent(JSONObject().put("type", "playerClosed"))
             }
         }
 
-        header.addView(titleLabel)
-        header.addView(streamBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(8)
-        })
-        header.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
-        header.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)))
-
         webView = WebView(context)
         configureWebView()
-
-        val width = context.resources.displayMetrics.widthPixels
-        val videoHeight = ((width * 9) / 16).coerceAtLeast(dp(200))
 
         webView.setBackgroundColor(Color.BLACK)
         webView.isVerticalScrollBarEnabled = false
         webView.isHorizontalScrollBarEnabled = false
 
-        container.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
-        container.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, videoHeight))
+        container.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        container.addView(
+            streamBadge,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.START,
+            ).apply {
+                leftMargin = dp(8)
+                topMargin = dp(8)
+            },
+        )
+        container.addView(
+            closeBtn,
+            FrameLayout.LayoutParams(
+                dp(28),
+                dp(28),
+                Gravity.TOP or Gravity.END,
+            ).apply {
+                rightMargin = dp(8)
+                topMargin = dp(8)
+            },
+        )
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -252,14 +253,28 @@ class SyncedVideoOverlay(
         pendingInitialPlay = isPlaying
         active = true
 
-        titleLabel.text = if (platform == "facebook") {
-            "Facebook nativo · sincronizado"
-        } else {
-            "YouTube nativo · sin bloqueo"
-        }
         streamBadge.visibility = View.GONE
         container.visibility = View.VISIBLE
         webView.loadUrl(url)
+    }
+
+    fun updateBounds(left: Int, top: Int, width: Int, height: Int, visible: Boolean) {
+        if (!active || !visible || width <= 10 || height <= 10) {
+            container.visibility = View.GONE
+            return
+        }
+        val lp = (container.layoutParams as? FrameLayout.LayoutParams)
+            ?: FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.START)
+        if (lp.width != width || lp.height != height) {
+            lp.width = width
+            lp.height = height
+            container.layoutParams = lp
+        }
+        container.translationX = left.toFloat()
+        container.translationY = top.toFloat()
+        if (container.visibility != View.VISIBLE) {
+            container.visibility = View.VISIBLE
+        }
     }
 
     fun sync(action: String, currentTime: Double) {

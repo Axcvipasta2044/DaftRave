@@ -87,7 +87,7 @@ export function FacebookPanel({
           )}
         </div>
       ) : normalizedUrl ? (
-        <div className="relative aspect-video bg-black">
+        <div data-native-video-slot className="relative aspect-video bg-black">
           <iframe
             key={normalizedUrl}
             src={buildFacebookEmbedUrl(normalizedUrl)}

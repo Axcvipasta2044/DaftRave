@@ -352,5 +352,24 @@ class MainActivity : AppCompatActivity() {
                 syncedVideoOverlay.close()
             }
         }
+
+        @JavascriptInterface
+        fun updateSyncedPlayerBounds(
+            left: Double,
+            top: Double,
+            width: Double,
+            height: Double,
+            visible: Boolean,
+        ) {
+            runOnUiThread {
+                syncedVideoOverlay.updateBounds(
+                    left.toInt(),
+                    top.toInt(),
+                    width.toInt(),
+                    height.toInt(),
+                    visible,
+                )
+            }
+        }
     }
 }

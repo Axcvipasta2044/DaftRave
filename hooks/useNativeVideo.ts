@@ -14,6 +14,13 @@ interface DaftRaveNativeVideoBridge {
   ) => void;
   syncSyncedPlayer?: (action: "play" | "pause" | "seek", currentTime: number) => void;
   closeSyncedPlayer?: () => void;
+  updateSyncedPlayerBounds?: (
+    left: number,
+    top: number,
+    width: number,
+    height: number,
+    visible: boolean,
+  ) => void;
 }
 
 export type NativeVideoEvent =
@@ -102,6 +109,54 @@ export function useNativeVideo({
     if (!playerActive || !sync) return;
     getNativeVideoBridge()?.syncSyncedPlayer?.(sync.type, sync.currentTime || 0);
   }, [playerActive, sync]);
+
+  // Keep the native Android WebView pixel-locked to the exact video slot rectangle during scrolling/resizing.
+  useEffect(() => {
+    if (!playerActive || typeof window === "undefined") return;
+    const bridge = getNativeVideoBridge();
+    if (!bridge?.updateSyncedPlayerBounds) return;
+
+    let rafId = 0;
+    const syncBounds = () => {
+      const slot = document.querySelector<HTMLElement>(
+        "[data-native-video-slot], [data-youtube-viewport]",
+      );
+      if (!slot) {
+        bridge.updateSyncedPlayerBounds?.(0, 0, 0, 0, false);
+        return;
+      }
+      const rect = slot.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const visible =
+        rect.width > 10 &&
+        rect.height > 10 &&
+        rect.bottom > 0 &&
+        rect.top < window.innerHeight;
+      bridge.updateSyncedPlayerBounds?.(
+        Math.round(rect.left * dpr),
+        Math.round(rect.top * dpr),
+        Math.round(rect.width * dpr),
+        Math.round(rect.height * dpr),
+        visible,
+      );
+    };
+
+    const tick = () => {
+      syncBounds();
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    syncBounds();
+    window.addEventListener("scroll", syncBounds, { passive: true, capture: true });
+    window.addEventListener("resize", syncBounds);
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", syncBounds, { capture: true });
+      window.removeEventListener("resize", syncBounds);
+    };
+  }, [playerActive]);
 
   const openVideoPicker = useCallback((platform: "youtube" | "facebook") => {
     getNativeVideoBridge()?.openVideoPicker?.(platform);
