@@ -50,6 +50,8 @@ class SyncedVideoOverlay(
             setBackgroundColor(Color.parseColor("#05070B"))
             visibility = View.GONE
             elevation = dp(10).toFloat()
+            clipChildren = true
+            clipToPadding = true
         }
 
         val header = LinearLayout(context).apply {
@@ -108,6 +110,10 @@ class SyncedVideoOverlay(
 
         val width = context.resources.displayMetrics.widthPixels
         val videoHeight = ((width * 9) / 16).coerceAtLeast(dp(200))
+
+        webView.setBackgroundColor(Color.BLACK)
+        webView.isVerticalScrollBarEnabled = false
+        webView.isHorizontalScrollBarEnabled = false
 
         container.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
         container.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, videoHeight))
@@ -185,11 +191,13 @@ class SyncedVideoOverlay(
               if (!window.__daftraveSyncStyle) {
                 var style = document.createElement('style');
                 style.id = 'daftrave-clean-style';
-                var host = (location.hostname || '').toLowerCase();
-                if (host.indexOf('youtube.com') !== -1) {
-                  style.textContent = 'ytm-mobile-topbar-renderer, ytm-item-section-renderer, ytm-engagement-panel-section-list-renderer, .mobile-topbar-header { display: none !important; } body { background: #000 !important; }';
-                }
-                document.head && document.head.appendChild(style);
+                style.textContent = [
+                  'html, body { margin: 0 !important; padding: 0 !important; width: 100vw !important; height: 100vh !important; overflow: hidden !important; background: #000 !important; }',
+                  'ytm-mobile-topbar-renderer, ytm-item-section-renderer, ytm-engagement-panel-section-list-renderer, .mobile-topbar-header, ytm-slim-video-metadata-section-renderer, ytm-single-column-watch-next-results-renderer > :not(:first-child), [role="banner"], header, footer { display: none !important; }',
+                  '#player, #player-container-id, .player-container, .player-size, .html5-video-player, .html5-video-container { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 999999 !important; }',
+                  'video { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; object-fit: contain !important; background: #000 !important; }',
+                ].join('\n');
+                (document.head || document.documentElement).appendChild(style);
                 window.__daftraveSyncStyle = true;
               }
               window.__daftraveSuppressUntil = 0;
