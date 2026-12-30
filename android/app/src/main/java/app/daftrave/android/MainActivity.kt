@@ -34,9 +34,26 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var rootLayout: FrameLayout
+    private lateinit var syncedVideoOverlay: SyncedVideoOverlay
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    private val videoPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK || result.data == null) return@registerForActivityResult
+        val platform = result.data?.getStringExtra(VideoPickerActivity.EXTRA_RESULT_PLATFORM) ?: return@registerForActivityResult
+        val url = result.data?.getStringExtra(VideoPickerActivity.EXTRA_RESULT_URL) ?: return@registerForActivityResult
+        val videoId = result.data?.getStringExtra(VideoPickerActivity.EXTRA_RESULT_VIDEO_ID) ?: ""
+        dispatchNativeVideoEvent(
+            JSONObject()
+                .put("type", "picked")
+                .put("platform", platform)
+                .put("url", url)
+                .put("videoId", videoId),
+        )
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -88,6 +105,17 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        syncedVideoOverlay = SyncedVideoOverlay(this) { event ->
+            dispatchNativeVideoEvent(event)
+        }
+        rootLayout.addView(
+            syncedVideoOverlay.container,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP,
             ),
         )
         setContentView(rootLayout)
@@ -171,6 +199,9 @@ class MainActivity : AppCompatActivity() {
                 override fun handleOnBackPressed() {
                     if (customView != null) {
                         webView.webChromeClient?.onHideCustomView()
+                    } else if (syncedVideoOverlay.isOpen()) {
+                        syncedVideoOverlay.close()
+                        dispatchNativeVideoEvent(JSONObject().put("type", "playerClosed"))
                     } else if (webView.canGoBack()) {
                         webView.goBack()
                     } else {
@@ -233,8 +264,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun dispatchNativeVideoEvent(event: JSONObject) {
+        val script = "window.__daftraveNativeVideoEvent && window.__daftraveNativeVideoEvent(${event});"
+        runOnUiThread {
+            webView.evaluateJavascript(script, null)
+        }
+    }
+
     override fun onDestroy() {
         ScreenShareService.onEvent = null
+        syncedVideoOverlay.destroy()
         super.onDestroy()
     }
 
@@ -278,6 +317,40 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setIceServers(iceServersJson: String) {
             ScreenShareService.instance?.setIceServersFromJson(iceServersJson)
+        }
+
+        @JavascriptInterface
+        fun isVideoPickerSupported(): Boolean = true
+
+        @JavascriptInterface
+        fun openVideoPicker(platform: String) {
+            runOnUiThread {
+                val intent = Intent(this@MainActivity, VideoPickerActivity::class.java).apply {
+                    putExtra(VideoPickerActivity.EXTRA_INITIAL_PLATFORM, platform)
+                }
+                videoPickerLauncher.launch(intent)
+            }
+        }
+
+        @JavascriptInterface
+        fun openSyncedPlayer(platform: String, url: String, initialTime: Double, isPlaying: Boolean) {
+            runOnUiThread {
+                syncedVideoOverlay.open(platform, url, initialTime, isPlaying)
+            }
+        }
+
+        @JavascriptInterface
+        fun syncSyncedPlayer(action: String, currentTime: Double) {
+            runOnUiThread {
+                syncedVideoOverlay.sync(action, currentTime)
+            }
+        }
+
+        @JavascriptInterface
+        fun closeSyncedPlayer() {
+            runOnUiThread {
+                syncedVideoOverlay.close()
+            }
         }
     }
 }

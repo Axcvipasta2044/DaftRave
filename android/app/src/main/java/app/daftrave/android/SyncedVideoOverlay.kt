@@ -1,0 +1,290 @@
+package app.daftrave.android
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONObject
+
+class SyncedVideoOverlay(
+    private val context: Context,
+    private val onEvent: (JSONObject) -> Unit,
+) {
+    val container: LinearLayout
+    private val webView: WebView
+    private val titleLabel: TextView
+    private val streamBadge: TextView
+
+    private var active = false
+    private var currentPlatform = ""
+    private var lastInterceptedStream = ""
+    private var pendingInitialTime = 0.0
+    private var pendingInitialPlay = false
+
+    private fun dp(value: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        value.toFloat(),
+        context.resources.displayMetrics,
+    ).toInt()
+
+    init {
+        container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#05070B"))
+            visibility = View.GONE
+            elevation = dp(10).toFloat()
+        }
+
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#0B1018"))
+            setPadding(dp(10), dp(4), dp(8), dp(4))
+        }
+
+        titleLabel = TextView(context).apply {
+            text = "Reproductor nativo"
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#DCE4EF"))
+        }
+
+        streamBadge = TextView(context).apply {
+            text = "STREAM"
+            textSize = 9f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#67E8F9"))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(Color.parseColor("#132F38"))
+            }
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            visibility = View.GONE
+        }
+
+        val spacer = View(context)
+        val closeBtn = Button(context).apply {
+            text = "✕ Cerrar"
+            isAllCaps = false
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(Color.parseColor("#1C2838"))
+            }
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener {
+                close()
+                onEvent(JSONObject().put("type", "playerClosed"))
+            }
+        }
+
+        header.addView(titleLabel)
+        header.addView(streamBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(8)
+        })
+        header.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
+        header.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)))
+
+        webView = WebView(context)
+        configureWebView()
+
+        val width = context.resources.displayMetrics.widthPixels
+        val videoHeight = ((width * 9) / 16).coerceAtLeast(dp(200))
+
+        container.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
+        container.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, videoHeight))
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView() {
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(webView, true)
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
+
+        webView.addJavascriptInterface(PlayerJsBridge(), "DaftRaveSyncedPlayer")
+        webView.webChromeClient = WebChromeClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                injectPlayerHelpers()
+                if (pendingInitialTime > 0 || pendingInitialPlay) {
+                    val action = if (pendingInitialPlay) "play" else "pause"
+                    sync(action, pendingInitialTime)
+                    pendingInitialTime = 0.0
+                    pendingInitialPlay = false
+                }
+            }
+
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): WebResourceResponse? {
+                val url = request?.url?.toString() ?: return null
+                checkDirectStream(url)
+                return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onLoadResource(view: WebView?, url: String?) {
+                super.onLoadResource(view, url)
+                if (url != null) checkDirectStream(url)
+            }
+        }
+    }
+
+    private fun checkDirectStream(url: String) {
+        val lower = url.lowercase()
+        val kind = when {
+            lower.contains(".m3u8") -> "m3u8"
+            lower.contains(".mp4") -> "mp4"
+            else -> return
+        }
+        if (url == lastInterceptedStream) return
+        lastInterceptedStream = url
+        streamBadge.post {
+            streamBadge.text = kind.uppercase()
+            streamBadge.visibility = View.VISIBLE
+        }
+        onEvent(
+            JSONObject()
+                .put("type", "streamDetected")
+                .put("kind", kind)
+                .put("url", url),
+        )
+    }
+
+    private fun injectPlayerHelpers() {
+        val js = """
+            (function() {
+              if (!window.__daftraveSyncStyle) {
+                var style = document.createElement('style');
+                style.id = 'daftrave-clean-style';
+                var host = (location.hostname || '').toLowerCase();
+                if (host.indexOf('youtube.com') !== -1) {
+                  style.textContent = 'ytm-mobile-topbar-renderer, ytm-item-section-renderer, ytm-engagement-panel-section-list-renderer, .mobile-topbar-header { display: none !important; } body { background: #000 !important; }';
+                }
+                document.head && document.head.appendChild(style);
+                window.__daftraveSyncStyle = true;
+              }
+              window.__daftraveSuppressUntil = 0;
+              window.__daftraveApplySync = function(action, targetTime) {
+                var v = document.querySelector('video');
+                if (!v) return;
+                window.__daftraveSuppressUntil = Date.now() + 1200;
+                if (typeof targetTime === 'number' && !isNaN(targetTime) && targetTime >= 0) {
+                  if (Math.abs((v.currentTime || 0) - targetTime) > 1.8) {
+                    try { v.currentTime = targetTime; } catch (e) {}
+                  }
+                }
+                if (action === 'play') {
+                  var p = v.play();
+                  if (p && p.catch) p.catch(function() {});
+                } else if (action === 'pause') {
+                  v.pause();
+                } else if (action === 'seek') {
+                  if (typeof targetTime === 'number' && !isNaN(targetTime)) {
+                    try { v.currentTime = targetTime; } catch (e) {}
+                  }
+                }
+              };
+
+              if (!window.__daftraveHooked) {
+                window.__daftraveHooked = true;
+                setInterval(function() {
+                  var v = document.querySelector('video');
+                  if (!v || v.__drBound) return;
+                  v.__drBound = true;
+                  v.addEventListener('play', function() {
+                    if (Date.now() < (window.__daftraveSuppressUntil || 0)) return;
+                    window.DaftRaveSyncedPlayer.onPlaybackEvent('play', v.currentTime || 0);
+                  });
+                  v.addEventListener('pause', function() {
+                    if (Date.now() < (window.__daftraveSuppressUntil || 0)) return;
+                    window.DaftRaveSyncedPlayer.onPlaybackEvent('pause', v.currentTime || 0);
+                  });
+                }, 700);
+              }
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
+    fun isOpen(): Boolean = active
+
+    fun open(platform: String, url: String, initialTime: Double, isPlaying: Boolean) {
+        currentPlatform = platform
+        lastInterceptedStream = ""
+        pendingInitialTime = initialTime
+        pendingInitialPlay = isPlaying
+        active = true
+
+        titleLabel.text = if (platform == "facebook") {
+            "Facebook nativo · sincronizado"
+        } else {
+            "YouTube nativo · sin bloqueo"
+        }
+        streamBadge.visibility = View.GONE
+        container.visibility = View.VISIBLE
+        webView.loadUrl(url)
+    }
+
+    fun sync(action: String, currentTime: Double) {
+        if (!active) return
+        val safeAction = when (action) {
+            "play", "pause", "seek" -> action
+            else -> return
+        }
+        webView.evaluateJavascript(
+            "window.__daftraveApplySync && window.__daftraveApplySync('$safeAction', $currentTime);",
+            null,
+        )
+    }
+
+    fun close() {
+        active = false
+        container.visibility = View.GONE
+        webView.loadUrl("about:blank")
+    }
+
+    fun destroy() {
+        webView.destroy()
+    }
+
+    inner class PlayerJsBridge {
+        @JavascriptInterface
+        fun onPlaybackEvent(action: String, currentTime: Double) {
+            onEvent(
+                JSONObject()
+                    .put("type", "playback")
+                    .put("action", action)
+                    .put("currentTime", currentTime),
+            )
+        }
+    }
+}

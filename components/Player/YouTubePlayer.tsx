@@ -28,6 +28,7 @@ interface YouTubePlayerProps {
   onEnded?: () => void;
   onNextVideo?: () => void;
   onRequestSync?: () => void;
+  onOpenNativePlayer?: (videoId: string) => void;
   liveTimeRef?: MutableRefObject<(() => number | null) | null>;
 }
 
@@ -41,6 +42,7 @@ export function YouTubePlayer({
   onEnded,
   onNextVideo,
   onRequestSync,
+  onOpenNativePlayer,
   liveTimeRef,
 }: YouTubePlayerProps) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -372,6 +374,15 @@ export function YouTubePlayer({
                 Puede estar bloqueado para reproducción insertada o no estar disponible. Prueba otro video o ábrelo directamente en YouTube.
               </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {onOpenNativePlayer && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenNativePlayer(videoId)}
+                    className="inline-flex rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
+                  >
+                    Reproducir nativo (sin bloqueo)
+                  </button>
+                )}
                 <a
                   href={`https://www.youtube.com/watch?v=${videoId}`}
                   target="_blank"

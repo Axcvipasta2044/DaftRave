@@ -17,6 +17,7 @@ import { YouTubePlayer } from "@/components/Player/YouTubePlayer";
 import { RoomHeader } from "@/components/RoomHeader";
 import { UserList } from "@/components/UserList/UserList";
 import { useMobileKeyboard } from "@/hooks/useMobileKeyboard";
+import { useNativeVideo } from "@/hooks/useNativeVideo";
 import { useRoom } from "@/hooks/useRoom";
 import { useScreenShare } from "@/hooks/useScreenShare";
 import { takeCachedRoom } from "@/lib/realtime/client";
@@ -120,6 +121,34 @@ export default function RoomPage() {
     connected: connectionStatus === "connected",
     publishSignal,
     setScreenSignalHandler,
+  });
+
+  const handlePickNativeYouTube = useCallback(
+    (videoId: string) => {
+      if (room?.hostId === userId || (room?.subAdminIds ?? []).includes(userId)) {
+        selectVideo(videoId, true);
+      } else {
+        addVideo(videoId);
+      }
+    },
+    [addVideo, room?.hostId, room?.subAdminIds, selectVideo, userId],
+  );
+
+  const handlePickNativeFacebook = useCallback(
+    (url: string) => {
+      setFacebookUrl(url);
+    },
+    [setFacebookUrl],
+  );
+
+  const nativeVideo = useNativeVideo({
+    sync,
+    canControl: Boolean(
+      room && (room.hostId === userId || (room.subAdminIds ?? []).includes(userId)),
+    ),
+    onAction: sendAction,
+    onPickYouTube: handlePickNativeYouTube,
+    onPickFacebook: handlePickNativeFacebook,
   });
 
   // Sync screen-share room session with the daftRave browser extension immediately upon entering
@@ -503,6 +532,17 @@ export default function RoomPage() {
                             : "Ahora en reproducción"}
                 </h2>
                 <div className="flex items-center gap-2 sm:gap-3">
+                  {nativeVideo.supported && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        nativeVideo.openVideoPicker(isFacebook ? "facebook" : "youtube")
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
+                    >
+                      Explorar {isFacebook ? "FB" : "YT"}
+                    </button>
+                  )}
                   {screenShare.isSupported && (
                     <button
                       type="button"
@@ -634,6 +674,17 @@ export default function RoomPage() {
                 canManage={canManage}
                 compact={keyboardOpen}
                 onChangeVideo={setFacebookUrl}
+                onOpenNativePlayer={
+                  nativeVideo.supported
+                    ? (url) =>
+                        nativeVideo.openSyncedPlayer(
+                          "facebook",
+                          url,
+                          room.currentTime || 0,
+                          room.isPlaying,
+                        )
+                    : undefined
+                }
               />
             ) : (
               <YouTubePlayer
@@ -643,6 +694,17 @@ export default function RoomPage() {
                 hasNextVideo={room.playlist.length > 0}
                 canControl={canManage}
                 onAction={sendAction}
+                onOpenNativePlayer={
+                  nativeVideo.supported
+                    ? (videoId) =>
+                        nativeVideo.openSyncedPlayer(
+                          "youtube",
+                          `https://m.youtube.com/watch?v=${videoId}`,
+                          room.currentTime || 0,
+                          room.isPlaying,
+                        )
+                    : undefined
+                }
                 onEnded={canManage ? playNextVideo : undefined}
                 onNextVideo={canManage ? playNextVideo : undefined}
                 onRequestSync={!isAdmin ? requestSync : undefined}

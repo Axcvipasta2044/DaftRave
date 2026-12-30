@@ -9,6 +9,7 @@ interface FacebookPanelProps {
   canManage: boolean;
   compact?: boolean;
   onChangeVideo: (url: string) => void;
+  onOpenNativePlayer?: (url: string) => void;
 }
 
 export function FacebookPanel({
@@ -16,6 +17,7 @@ export function FacebookPanel({
   canManage,
   compact = false,
   onChangeVideo,
+  onOpenNativePlayer,
 }: FacebookPanelProps) {
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
@@ -104,14 +106,25 @@ export function FacebookPanel({
       {normalizedUrl && !compact && (
         <div className="flex flex-wrap items-center justify-between gap-2 p-3 sm:px-4">
           <span className="min-w-0 truncate text-[10px] text-muted">Video de Facebook</span>
-          <a
-            href={normalizedUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#1877F2]/40 px-3 text-xs font-medium text-[#7ab5ff] transition hover:bg-[#1877F2]/10"
-          >
-            Abrir en Facebook <ExternalLink size={13} />
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenNativePlayer && (
+              <button
+                type="button"
+                onClick={() => onOpenNativePlayer(normalizedUrl)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-cyan-600 px-3 text-xs font-semibold text-white transition hover:bg-cyan-500"
+              >
+                Reproducir nativo (sin bloqueo)
+              </button>
+            )}
+            <a
+              href={normalizedUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#1877F2]/40 px-3 text-xs font-medium text-[#7ab5ff] transition hover:bg-[#1877F2]/10"
+            >
+              Abrir en Facebook <ExternalLink size={13} />
+            </a>
+          </div>
         </div>
       )}
     </section>
