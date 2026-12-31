@@ -393,6 +393,8 @@ function isValidSnapshot(
   }
   if (
     candidate.platform === "tiktok" &&
+    candidate.tiktokVideoId !== undefined &&
+    candidate.tiktokVideoId !== null &&
     (typeof candidate.tiktokVideoId !== "string" ||
       !getTikTokVideoId(candidate.tiktokVideoId))
   ) {

@@ -119,10 +119,14 @@ export default function HomePage() {
       }
       bilibiliVideoId = serializeBilibiliVideoId(parsedVideo);
     } else if (platform === "tiktok") {
-      tiktokVideoId = getTikTokVideoId(videoLink);
-      if (!tiktokVideoId) {
-        setError("Pega un enlace válido de un video de TikTok.");
-        return;
+      if (videoLink.trim()) {
+        tiktokVideoId = getTikTokVideoId(videoLink);
+        if (!tiktokVideoId) {
+          setError("Pega un enlace válido de un video de TikTok o déjalo vacío.");
+          return;
+        }
+      } else {
+        tiktokVideoId = null;
       }
     } else if (platform === "facebook") {
       facebookUrl = normalizeFacebookVideoUrl(videoLink);
@@ -424,7 +428,7 @@ export default function HomePage() {
                     : isBilibili
                       ? "Video de Bilibili"
                       : isTikTok
-                        ? "Video de TikTok"
+                        ? "Video de TikTok (opcional)"
                         : isFacebook
                           ? "Video o reel de Facebook"
                           : "Video para empezar"}
@@ -440,7 +444,7 @@ export default function HomePage() {
                       : isBilibili
                         ? "https://www.bilibili.com/video/BV..."
                         : isTikTok
-                          ? "https://www.tiktok.com/@usuario/video/..."
+                          ? "Opcional: pega un enlace o créala directo"
                           : isFacebook
                             ? "https://www.facebook.com/watch/?v=... o /reel/..."
                             : "Pega un enlace de YouTube"
