@@ -5,7 +5,7 @@ import type { PlaybackSync } from "@/types";
 
 interface DaftRaveNativeVideoBridge {
   isVideoPickerSupported?: () => boolean;
-  openVideoPicker?: (platform: "youtube" | "facebook") => void;
+  openVideoPicker?: (platform: "youtube" | "facebook" | "tiktok") => void;
   openSyncedPlayer?: (
     platform: "youtube" | "facebook",
     url: string,
@@ -24,7 +24,7 @@ interface DaftRaveNativeVideoBridge {
 }
 
 export type NativeVideoEvent =
-  | { type: "picked"; platform: "youtube" | "facebook"; url: string; videoId: string }
+  | { type: "picked"; platform: "youtube" | "facebook" | "tiktok"; url: string; videoId: string }
   | { type: "playback"; action: "play" | "pause" | "seek"; currentTime: number }
   | { type: "streamDetected"; kind: "mp4" | "m3u8"; url: string }
   | { type: "playerClosed" };
@@ -48,6 +48,7 @@ interface UseNativeVideoOptions {
   onAction: (type: PlaybackSync["type"], currentTime: number) => void;
   onPickYouTube: (videoId: string) => void;
   onPickFacebook: (url: string) => void;
+  onPickTikTok?: (videoIdOrUrl: string) => void;
 }
 
 export function useNativeVideo({
@@ -56,6 +57,7 @@ export function useNativeVideo({
   onAction,
   onPickYouTube,
   onPickFacebook,
+  onPickTikTok,
 }: UseNativeVideoOptions) {
   const [supported, setSupported] = useState(false);
   const [playerActive, setPlayerActive] = useState(false);
@@ -90,6 +92,8 @@ export function useNativeVideo({
           onPickYouTube(event.videoId);
         } else if (event.platform === "facebook" && event.url) {
           onPickFacebook(event.url);
+        } else if (event.platform === "tiktok" && (event.videoId || event.url)) {
+          onPickTikTok?.(event.videoId || event.url);
         }
       } else if (event.type === "playback" && canControl) {
         onAction(event.action, typeof event.currentTime === "number" ? event.currentTime : 0);
@@ -103,7 +107,7 @@ export function useNativeVideo({
     return () => {
       delete window.__daftraveNativeVideoEvent;
     };
-  }, [canControl, onAction, onPickFacebook, onPickYouTube]);
+  }, [canControl, onAction, onPickFacebook, onPickTikTok, onPickYouTube]);
 
   useEffect(() => {
     if (!playerActive || !sync) return;
@@ -160,7 +164,7 @@ export function useNativeVideo({
     };
   }, [playerActive]);
 
-  const openVideoPicker = useCallback((platform: "youtube" | "facebook") => {
+  const openVideoPicker = useCallback((platform: "youtube" | "facebook" | "tiktok") => {
     getNativeVideoBridge()?.openVideoPicker?.(platform);
   }, []);
 

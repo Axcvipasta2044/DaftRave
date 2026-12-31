@@ -34,12 +34,15 @@ class VideoPickerActivity : AppCompatActivity() {
 
         private const val YOUTUBE_HOME = "https://m.youtube.com"
         private const val FACEBOOK_HOME = "https://m.facebook.com"
+        private const val TIKTOK_HOME = "https://www.tiktok.com/foryou"
     }
 
     private lateinit var webView: WebView
     private lateinit var pickButton: Button
+    private lateinit var nextTikTokButton: Button
     private lateinit var ytTab: Button
     private lateinit var fbTab: Button
+    private lateinit var ttTab: Button
 
     private var activePlatform = "youtube"
     private var detectedPlatform = ""
@@ -56,10 +59,10 @@ class VideoPickerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        activePlatform = if (intent.getStringExtra(EXTRA_INITIAL_PLATFORM) == "facebook") {
-            "facebook"
-        } else {
-            "youtube"
+        activePlatform = when (intent.getStringExtra(EXTRA_INITIAL_PLATFORM)) {
+            "facebook" -> "facebook"
+            "tiktok" -> "tiktok"
+            else -> "youtube"
         }
 
         val root = LinearLayout(this).apply {
@@ -80,12 +83,14 @@ class VideoPickerActivity : AppCompatActivity() {
         }
         ytTab = createBarButton("YouTube") { switchPlatform("youtube") }
         fbTab = createBarButton("Facebook") { switchPlatform("facebook") }
+        ttTab = createBarButton("TikTok") { switchPlatform("tiktok") }
         val closeBtn = createBarButton("✕") { finish() }
 
         topBar.addView(backBtn, LinearLayout.LayoutParams(dp(40), dp(36)))
-        topBar.addView(ytTab, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginStart = dp(6) })
-        topBar.addView(fbTab, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginStart = dp(6) })
-        topBar.addView(closeBtn, LinearLayout.LayoutParams(dp(40), dp(36)).apply { marginStart = dp(6) })
+        topBar.addView(ytTab, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginStart = dp(4) })
+        topBar.addView(fbTab, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginStart = dp(4) })
+        topBar.addView(ttTab, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginStart = dp(4) })
+        topBar.addView(closeBtn, LinearLayout.LayoutParams(dp(40), dp(36)).apply { marginStart = dp(4) })
 
         val hintBar = TextView(this).apply {
             text = "Entra a un video y pulsa «Poner en la sala»"
@@ -122,6 +127,39 @@ class VideoPickerActivity : AppCompatActivity() {
             setOnClickListener { confirmSelection() }
         }
 
+        val fabRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        nextTikTokButton = Button(this).apply {
+            text = "↓ Siguiente"
+            isAllCaps = false
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.parseColor("#1C2838"))
+                setStroke(dp(1), Color.parseColor("#FE2C55"))
+            }
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            elevation = dp(8).toFloat()
+            visibility = View.GONE
+            setOnClickListener { scrollToNextTikTok() }
+        }
+
+        fabRow.addView(
+            pickButton,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+        fabRow.addView(
+            nextTikTokButton,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(10)
+            },
+        )
+
         val fabParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -129,7 +167,7 @@ class VideoPickerActivity : AppCompatActivity() {
         ).apply {
             bottomMargin = dp(20)
         }
-        contentFrame.addView(pickButton, fabParams)
+        contentFrame.addView(fabRow, fabParams)
 
         root.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(hintBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -173,7 +211,28 @@ class VideoPickerActivity : AppCompatActivity() {
         )
 
         updateTabStyles()
-        webView.loadUrl(if (activePlatform == "facebook") FACEBOOK_HOME else YOUTUBE_HOME)
+        webView.loadUrl(homeUrlFor(activePlatform))
+    }
+
+    private fun homeUrlFor(platform: String): String = when (platform) {
+        "facebook" -> FACEBOOK_HOME
+        "tiktok" -> TIKTOK_HOME
+        else -> YOUTUBE_HOME
+    }
+
+    private fun scrollToNextTikTok() {
+        val js = """
+            (function() {
+              try {
+                window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true }));
+                window.scrollBy({ top: Math.round(window.innerHeight * 0.92), behavior: 'smooth' });
+              } catch (e) {}
+              setTimeout(function() {
+                if (typeof window.__daftraveCheckVideo === 'function') window.__daftraveCheckVideo();
+              }, 750);
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
     }
 
     private fun createBarButton(label: String, onClick: () -> Unit): Button {
@@ -198,12 +257,15 @@ class VideoPickerActivity : AppCompatActivity() {
         detectedUrl = ""
         detectedVideoId = ""
         pickButton.visibility = View.GONE
+        nextTikTokButton.visibility = if (platform == "tiktok") View.VISIBLE else View.GONE
         updateTabStyles()
-        webView.loadUrl(if (platform == "facebook") FACEBOOK_HOME else YOUTUBE_HOME)
+        webView.loadUrl(homeUrlFor(platform))
     }
 
     private fun updateTabStyles() {
         val ytActive = activePlatform == "youtube"
+        val fbActive = activePlatform == "facebook"
+        val ttActive = activePlatform == "tiktok"
         ytTab.background = GradientDrawable().apply {
             cornerRadius = dp(8).toFloat()
             setColor(Color.parseColor(if (ytActive) "#1E3A5F" else "#131C29"))
@@ -211,9 +273,15 @@ class VideoPickerActivity : AppCompatActivity() {
         }
         fbTab.background = GradientDrawable().apply {
             cornerRadius = dp(8).toFloat()
-            setColor(Color.parseColor(if (!ytActive) "#17325C" else "#131C29"))
-            setStroke(dp(1), Color.parseColor(if (!ytActive) "#1877F2" else "#263448"))
+            setColor(Color.parseColor(if (fbActive) "#17325C" else "#131C29"))
+            setStroke(dp(1), Color.parseColor(if (fbActive) "#1877F2" else "#263448"))
         }
+        ttTab.background = GradientDrawable().apply {
+            cornerRadius = dp(8).toFloat()
+            setColor(Color.parseColor(if (ttActive) "#4A1525" else "#131C29"))
+            setStroke(dp(1), Color.parseColor(if (ttActive) "#FE2C55" else "#263448"))
+        }
+        nextTikTokButton.visibility = if (ttActive) View.VISIBLE else View.GONE
     }
 
     private fun injectDetectorScript() {
@@ -262,6 +330,32 @@ class VideoPickerActivity : AppCompatActivity() {
                       }
                       return;
                     }
+                  } else if (host.indexOf('tiktok.com') !== -1) {
+                    var ttMatch = /\/video\/(\d{15,25})/.exec(location.pathname || '');
+                    var ttId = ttMatch ? ttMatch[1] : '';
+                    if (!ttId) {
+                      var anchors = document.querySelectorAll('a[href*="/video/"]');
+                      var bestDist = 1e9;
+                      var centerY = window.innerHeight / 2;
+                      for (var i = 0; i < anchors.length; i++) {
+                        var rect = anchors[i].getBoundingClientRect();
+                        if (rect.height <= 0) continue;
+                        var dist = Math.abs((rect.top + rect.bottom) / 2 - centerY);
+                        var m = /\/video\/(\d{15,25})/.exec(anchors[i].getAttribute('href') || '');
+                        if (m && dist < bestDist) {
+                          bestDist = dist;
+                          ttId = m[1];
+                        }
+                      }
+                    }
+                    if (ttId) {
+                      var ttSig = 'tt:' + ttId;
+                      if (ttSig !== lastSig) {
+                        lastSig = ttSig;
+                        window.DaftRavePicker.onVideoDetected('tiktok', 'https://www.tiktok.com/video/' + ttId, ttId);
+                      }
+                      return;
+                    }
                   }
                   if (lastSig !== '') {
                     lastSig = '';
@@ -300,14 +394,22 @@ class VideoPickerActivity : AppCompatActivity() {
                 detectedPlatform = platform
                 detectedUrl = url
                 detectedVideoId = videoId
-                pickButton.text = if (platform == "facebook") {
-                    "Poner este video de Facebook"
-                } else {
-                    "Poner en la sala"
+                pickButton.text = when (platform) {
+                    "facebook" -> "Poner este video de Facebook"
+                    "tiktok" -> "Poner TikTok en sala"
+                    else -> "Poner en la sala"
                 }
                 pickButton.background = GradientDrawable().apply {
                     cornerRadius = dp(24).toFloat()
-                    setColor(Color.parseColor(if (platform == "facebook") "#1877F2" else "#1677FF"))
+                    setColor(
+                        Color.parseColor(
+                            when (platform) {
+                                "facebook" -> "#1877F2"
+                                "tiktok" -> "#FE2C55"
+                                else -> "#1677FF"
+                            },
+                        ),
+                    )
                 }
                 pickButton.visibility = View.VISIBLE
             }

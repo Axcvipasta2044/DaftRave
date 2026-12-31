@@ -51,6 +51,9 @@ export function YouTubePlayer({
   const videoIdRef = useRef(videoId);
   const loadedVideoIdRef = useRef<string | null>(null);
   const endedHandledForRef = useRef<string | null>(null);
+  const autoOpenedNativeForRef = useRef<string | null>(null);
+  const onOpenNativePlayerRef = useRef(onOpenNativePlayer);
+  onOpenNativePlayerRef.current = onOpenNativePlayer;
   const justLoadedAtRef = useRef(0);
   const syncRef = useRef(sync);
   const onActionRef = useRef(onAction);
@@ -184,7 +187,20 @@ export function YouTubePlayer({
                 onActionRef.current("pause", player.getCurrentTime() || 0);
               }
             },
-            onError: (event) => setPlayerError(event.data),
+            onError: (event) => {
+              setPlayerError(event.data);
+              const blockedId = loadedVideoIdRef.current ?? videoIdRef.current;
+              const isRestricted = event.data === 101 || event.data === 150 || event.data === 100;
+              if (
+                isRestricted &&
+                blockedId &&
+                onOpenNativePlayerRef.current &&
+                autoOpenedNativeForRef.current !== blockedId
+              ) {
+                autoOpenedNativeForRef.current = blockedId;
+                onOpenNativePlayerRef.current(blockedId);
+              }
+            },
           },
         });
       })
@@ -209,6 +225,7 @@ export function YouTubePlayer({
 
     loadedVideoIdRef.current = videoId;
     endedHandledForRef.current = null;
+    autoOpenedNativeForRef.current = null;
     justLoadedAtRef.current = Date.now();
     setPlayerError(null);
     setCurrentTime(0);

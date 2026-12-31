@@ -39,7 +39,10 @@ export default function RoomPage() {
   const [nativeToast, setNativeToast] = useState("");
   const nativeToastTimerRef = useRef<number | null>(null);
   const pendingNativePickRef = useRef<
-    { platform: "youtube"; videoId: string } | { platform: "facebook"; url: string } | null
+    | { platform: "youtube"; videoId: string }
+    | { platform: "facebook"; url: string }
+    | { platform: "tiktok"; videoId: string }
+    | null
   >(null);
   const liveTimeRef = useRef<(() => number | null) | null>(null);
   const chatFocusedRef = useRef(false);
@@ -140,7 +143,12 @@ export default function RoomPage() {
   }, []);
 
   const applyNativePick = useCallback(
-    (pick: { platform: "youtube"; videoId: string } | { platform: "facebook"; url: string }) => {
+    (
+      pick:
+        | { platform: "youtube"; videoId: string }
+        | { platform: "facebook"; url: string }
+        | { platform: "tiktok"; videoId: string },
+    ) => {
       if (pick.platform === "youtube") {
         if (!room?.videoId && (room?.hostId === userId || (room?.subAdminIds ?? []).includes(userId))) {
           selectVideo(pick.videoId, true);
@@ -149,12 +157,15 @@ export default function RoomPage() {
           addVideo(pick.videoId);
           showNativeToast("Video añadido a la playlist");
         }
+      } else if (pick.platform === "tiktok") {
+        setTikTokVideo(pick.videoId);
+        showNativeToast("TikTok puesto en la sala");
       } else {
         setFacebookUrl(pick.url);
         showNativeToast("Video de Facebook puesto en la sala");
       }
     },
-    [addVideo, room?.hostId, room?.subAdminIds, room?.videoId, selectVideo, setFacebookUrl, showNativeToast, userId],
+    [addVideo, room?.hostId, room?.subAdminIds, room?.videoId, selectVideo, setFacebookUrl, setTikTokVideo, showNativeToast, userId],
   );
 
   const handlePickNativeYouTube = useCallback(
@@ -181,6 +192,18 @@ export default function RoomPage() {
     [applyNativePick, connectionStatus, room, showNativeToast],
   );
 
+  const handlePickNativeTikTok = useCallback(
+    (videoId: string) => {
+      if (connectionStatus !== "connected" || !room) {
+        pendingNativePickRef.current = { platform: "tiktok", videoId };
+        showNativeToast("Enviando TikTok a la sala…");
+        return;
+      }
+      applyNativePick({ platform: "tiktok", videoId });
+    },
+    [applyNativePick, connectionStatus, room, showNativeToast],
+  );
+
   useEffect(() => {
     if (connectionStatus !== "connected" || !room || !pendingNativePickRef.current) return;
     const pending = pendingNativePickRef.current;
@@ -196,7 +219,25 @@ export default function RoomPage() {
     onAction: sendAction,
     onPickYouTube: handlePickNativeYouTube,
     onPickFacebook: handlePickNativeFacebook,
+    onPickTikTok: handlePickNativeTikTok,
   });
+
+  // Reset native synced player when switching to a different video/room platform.
+  const prevMediaKeyRef = useRef<string | null>(null);
+  const currentMediaKey = room
+    ? `${room.platform}:${room.videoId ?? ""}:${room.facebookUrl ?? ""}`
+    : null;
+  useEffect(() => {
+    if (!currentMediaKey) return;
+    if (
+      prevMediaKeyRef.current !== null &&
+      prevMediaKeyRef.current !== currentMediaKey &&
+      nativeVideo.playerActive
+    ) {
+      nativeVideo.closeSyncedPlayer();
+    }
+    prevMediaKeyRef.current = currentMediaKey;
+  }, [currentMediaKey, nativeVideo]);
 
   // Sync screen-share room session with the daftRave browser extension immediately upon entering
   // the room (or starting a screen share in any room) using the exact same identity.
@@ -583,11 +624,13 @@ export default function RoomPage() {
                     <button
                       type="button"
                       onClick={() =>
-                        nativeVideo.openVideoPicker(isFacebook ? "facebook" : "youtube")
+                        nativeVideo.openVideoPicker(
+                          isFacebook ? "facebook" : isTikTok ? "tiktok" : "youtube",
+                        )
                       }
                       className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
                     >
-                      Explorar {isFacebook ? "FB" : "YT"}
+                      Explorar {isFacebook ? "FB" : isTikTok ? "TikTok" : "YT"}
                     </button>
                   )}
                   {screenShare.isSupported && (
@@ -714,6 +757,9 @@ export default function RoomPage() {
                 videoId={room.tiktokVideoId ?? null}
                 canManage={canManage}
                 onChangeVideo={setTikTokVideo}
+                onOpenFeed={
+                  nativeVideo.supported ? () => nativeVideo.openVideoPicker("tiktok") : undefined
+                }
               />
             ) : isFacebook ? (
               <FacebookPanel

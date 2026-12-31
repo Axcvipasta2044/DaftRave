@@ -8,9 +8,10 @@ interface TikTokPlayerProps {
   videoId: string | null;
   canManage: boolean;
   onChangeVideo: (videoId: string) => void;
+  onOpenFeed?: () => void;
 }
 
-export function TikTokPlayer({ videoId, canManage, onChangeVideo }: TikTokPlayerProps) {
+export function TikTokPlayer({ videoId, canManage, onChangeVideo, onOpenFeed }: TikTokPlayerProps) {
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
 
@@ -30,6 +31,15 @@ export function TikTokPlayer({ videoId, canManage, onChangeVideo }: TikTokPlayer
       <div className="mb-3 flex items-center gap-2">
         <Music2 size={16} className="text-pink-300" />
         <h2 className="text-sm font-semibold">TikTok compartido</h2>
+        {onOpenFeed && (
+          <button
+            type="button"
+            onClick={onOpenFeed}
+            className="ml-auto inline-flex items-center gap-1 rounded-full border border-pink-400/40 bg-pink-500/15 px-3 py-1 text-[11px] font-semibold text-pink-200 transition hover:bg-pink-500/25"
+          >
+            Explorar / ↓ Siguiente
+          </button>
+        )}
       </div>
       {videoId ? (
         <div className="mx-auto w-full max-w-[420px]">
